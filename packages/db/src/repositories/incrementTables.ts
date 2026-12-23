@@ -1,7 +1,7 @@
 import { validateIncrementTable } from "@card-auctions/core";
 import type { IncrementTable } from "@card-auctions/core";
 import type { Tx } from "../types.ts";
-import { RuleError } from "./auctions.ts";
+import { RuleError } from "../errors.ts";
 
 export async function saveIncrementTable(
   tx: Tx, shopId: string, input: { id?: string; name: string; steps: IncrementTable },

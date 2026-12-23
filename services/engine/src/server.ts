@@ -2,6 +2,7 @@ import Fastify from "fastify";
 import type { FastifyReply } from "fastify";
 import { hidesBids } from "@card-auctions/core";
 import type { Db } from "@card-auctions/db";
+import { registerApi } from "./api.ts";
 import { LotReader } from "./lots.ts";
 import type { SseHub } from "./sse.ts";
 import { isHealthy, statusHtml, statusReport } from "./status.ts";
@@ -22,7 +23,7 @@ export function buildServer(deps: {
   const app = Fastify({ logger: deps.logger ?? false, trustProxy: true });
 
   app.addHook("onRequest", async (request, reply) => {
-    reply.header("Access-Control-Allow-Origin", "*");
+    if (!request.url.startsWith("/api/")) reply.header("Access-Control-Allow-Origin", "*");
     const { shop } = (request.params ?? {}) as { shop?: string };
     if (shop !== undefined && !SHOP.test(shop)) return bad(reply, "INVALID_SHOP");
   });
@@ -103,6 +104,8 @@ export function buildServer(deps: {
       });
     },
   );
+
+  registerApi(app, db);
 
   app.get("/health", async (_request, reply) => {
     const ok = await isHealthy(db).catch(() => false);

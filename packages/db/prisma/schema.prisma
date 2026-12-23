@@ -141,6 +141,7 @@ model Event {
   buyersPremiumBps Int         @default(0)
   status           EventStatus @default(DRAFT)
   isTest           Boolean     @default(false)
+  videoUrl         String? // YouTube or Twitch stream shown on the event page
   createdAt        DateTime    @default(now()) @db.Timestamptz(3)
   lots             Auction[]
 
@@ -212,6 +213,33 @@ model Watch {
 
   @@id([bidderId, auctionId])
   @@index([auctionId])
+}
+
+// For a shop's own servers. The key itself is never stored.
+model ApiKey {
+  id         String    @id @default(cuid())
+  shopId     String
+  name       String
+  hash       String    @unique
+  hint       String // last 4 characters
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  lastUsedAt DateTime? @db.Timestamptz(3)
+
+  @@index([shopId])
+}
+
+model WebhookEndpoint {
+  id        String    @id @default(cuid())
+  shopId    String
+  url       String
+  secret    String // encrypted; signs every delivery
+  events    String[]
+  active    Boolean   @default(true) // turned off after repeated failures
+  lastError String?
+  lastOkAt  DateTime? @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([shopId, active])
 }
 
 model RateLimit {

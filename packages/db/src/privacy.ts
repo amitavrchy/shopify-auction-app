@@ -68,6 +68,8 @@ export async function redactShop(db: Db, domain: string): Promise<void> {
     await tx.bid.deleteMany({ where: { auction: { shopId } } });
     await tx.auction.deleteMany({ where: { shopId } });
     await tx.event.deleteMany({ where: { shopId } });
+    await tx.apiKey.deleteMany({ where: { shopId } });
+    await tx.webhookEndpoint.deleteMany({ where: { shopId } });
     await tx.incrementTable.deleteMany({ where: { shopId } });
     await tx.bidder.deleteMany({ where: { shopId } });
     await tx.shop.delete({ where: { id: shopId } });

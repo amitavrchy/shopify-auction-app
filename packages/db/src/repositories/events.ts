@@ -1,9 +1,10 @@
-import { staggerEndTimes } from "@card-auctions/core";
+import { parseVideo, staggerEndTimes } from "@card-auctions/core";
 import { dbNow, inTransaction } from "../tx.ts";
 import type { Db, Event, Tx } from "../types.ts";
-import { cancelAuctionTx, createAuction, RuleError, scheduleAuction } from "./auctions.ts";
+import { cancelAuctionTx, createAuction, scheduleAuction } from "./auctions.ts";
 import type { NewAuction } from "./auctions.ts";
 import { getShopContext } from "./shops.ts";
+import { RuleError } from "../errors.ts";
 
 export const MAX_EVENT_LOTS = 500;
 export type EventInput = {
@@ -53,6 +54,14 @@ export function updateEvent(db: Db, shopId: string, eventId: string, input: Even
     await assertAllowed(tx, shopId, input.buyersPremiumBps);
     return tx.event.update({ where: { id: eventId }, data: input });
   });
+}
+
+/** The stream's address is often known only on the day, so it can change until the event is over. */
+export async function setEventVideo(tx: Tx, shopId: string, eventId: string, address: string): Promise<void> {
+  if (!(await getShopContext(tx, shopId)).can("LIVE_VIDEO")) throw new RuleError("PLAN_FEATURE", "Your plan does not include live video.");
+  if (address && !parseVideo(address)) throw new RuleError("INVALID", "Paste the address of a YouTube or Twitch stream.");
+  const { count } = await tx.event.updateMany({ where: { id: eventId, shopId }, data: { videoUrl: address || null } });
+  if (!count) throw new RuleError("NOT_FOUND", "Event not found.");
 }
 
 export type NewLot = Omit<NewAuction, "startsAt" | "endsAt" | "eventId" | "lotNumber" | "isTest" | "buyersPremiumBps">;

@@ -1,4 +1,5 @@
 import type { AuctionOutcome } from "@card-auctions/core";
+import { emitAuction } from "./integrations.ts";
 import { enqueue } from "./outbox.ts";
 import type { NewJob } from "./outbox.ts";
 import { getShopContext } from "./repositories/shops.ts";
@@ -36,6 +37,7 @@ export async function finishAuction(
     if (discordEnabled(ctx, "sold")) jobs.push({ ...base, type: "DISCORD_SOLD" });
   }
   await enqueue(tx, jobs);
+  await emitAuction(tx, "auction.ended", ended);
   await notifyAuction(tx, ended);
   return ended;
 }

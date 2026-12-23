@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useFetcher, useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
-import { fromZoned, toZoned } from "@card-auctions/core";
+import { fromZoned, parseDecimal, toZoned } from "@card-auctions/core";
 import {
   addEventLots, assertPlanLimit, createAuction, dbNow, inTransaction, prisma, RuleError,
 } from "@card-auctions/db";
@@ -11,6 +11,7 @@ import { flag, money, Result } from "../components/ui";
 import { act, brand, requireAdmin } from "../lib/admin.server";
 import type { ActionResult } from "../lib/admin.server";
 import { CSV_COLUMNS, MAX_CSV_ROWS, readCsvLots } from "../lib/csv";
+import type { CsvMapping } from "../lib/csv";
 import { createProduct } from "../lib/products.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -28,6 +29,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 type Row = { title: string; startPrice: number; reservePrice: number | null; grade: string };
 type ImportResult = ActionResult & {
   rows?: Row[]; problems?: { row: number; message: string }[]; done?: { count: number; eventId: string | null };
+  columns?: { header: string[]; mapping: CsvMapping; defaultStart: string };
+};
+
+const COLUMN_LABELS: Record<keyof CsvMapping, string> = {
+  title: "Title", image_url: "Picture address", start_price: "Starting bid", reserve_price: "Reserve price", buy_now_price: "Buy it now price",
+  grader: "Grader", grade: "Grade", cert_number: "Cert number", condition: "Condition", year: "Year", set_name: "Set name",
+  card_number: "Card number", sku: "SKU",
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -35,10 +43,19 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const form = await request.formData();
   return act(async (): Promise<ImportResult> => {
     if (!ctx.can("CSV_IMPORT")) throw new RuleError("PLAN_FEATURE", "Your plan does not include CSV import.");
-    const { lots, errors } = readCsvLots(String(form.get("csv") ?? ""), shop.currency);
-    if (errors.length) return { problems: errors.slice(0, 100) };
+    const chosen = Object.fromEntries(CSV_COLUMNS.map((c) => [c, Number(form.get(`column.${c}`) ?? NaN)])) as CsvMapping;
+    const mapped = form.has("column.title");
+    if (mapped && !Object.values(chosen).every(Number.isInteger)) throw new RuleError("INVALID", "Choose the columns again.");
+    const startText = String(form.get("defaultStart") ?? "").trim();
+    const defaultStart = startText ? parseDecimal(startText, shop.currency) : null;
+    if (startText && defaultStart === null) throw new RuleError("INVALID", "Enter a starting bid such as 1.00.");
+    const { lots, errors, header, mapping } = readCsvLots(String(form.get("csv") ?? ""), shop.currency, {
+      ...(mapped ? { mapping: chosen } : {}), defaultStart,
+    });
+    const columns = { header, mapping, defaultStart: startText };
+    if (errors.length) return { problems: errors.slice(0, 100), columns };
     if (form.get("intent") !== "import") {
-      return { rows: lots.map((l) => ({
+      return { columns, rows: lots.map((l) => ({
         title: l.title, startPrice: l.startPrice, reservePrice: l.reservePrice,
         grade: [l.details.grader, l.details.grade].filter(Boolean).join(" "),
       })) };
@@ -102,7 +119,8 @@ export default function Import() {
       <s-section heading="1. Choose a file">
         <s-stack gap="base">
           <s-paragraph>
-            Each row becomes a product and an auction, up to {MAX_CSV_ROWS} rows. Only title and start_price are required.
+            Each row becomes a product and an auction, up to {MAX_CSV_ROWS} rows. Use our empty file, or a listings file you
+            downloaded from eBay, Whatnot or another marketplace: we match its columns, and you can change the match.
           </s-paragraph>
           <a href={template} download="card-auctions.csv">Download an empty file with the right columns</a>
           <label>
@@ -122,7 +140,7 @@ export default function Import() {
             </s-banner>
           ) : null}
           {result?.problems?.length ? (
-            <s-banner tone="critical" heading={result.done ? "Some rows were not imported" : "Fix these rows, then choose the file again"}>
+            <s-banner tone="critical" heading={result.done ? "Some rows were not imported" : "Change the columns below, or fix these rows and choose the file again"}>
               <s-unordered-list>
                 {result.problems.map((p, i) => <s-list-item key={i}>Row {p.row}: {p.message}</s-list-item>)}
               </s-unordered-list>
@@ -130,10 +148,33 @@ export default function Import() {
           ) : null}
         </s-stack>
       </s-section>
-      {result?.rows ? (
+      {result?.columns?.header.length && csv ? (
+        <s-section heading="Columns">
+          <fetcher.Form method="post" key={JSON.stringify(result.columns)}>
+            <input type="hidden" name="intent" value="check" />
+            <input type="hidden" name="csv" value={csv} />
+            <s-stack gap="base">
+              <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+                {CSV_COLUMNS.map((c) => (
+                  <s-select key={c} name={`column.${c}`} label={COLUMN_LABELS[c]} value={String(result.columns!.mapping[c])}>
+                    <s-option value="-1">Not in the file</s-option>
+                    {result.columns!.header.map((h, i) => <s-option key={i} value={String(i)}>{h || `Column ${i + 1}`}</s-option>)}
+                  </s-select>
+                ))}
+              </s-grid>
+              <s-text-field name="defaultStart" label="Starting bid for rows without one" suffix={brand.currency}
+                value={result.columns.defaultStart} details="Leave empty when every row has its own." />
+              <s-stack direction="inline"><s-button type="submit" loading={flag(busy)}>Use these columns</s-button></s-stack>
+            </s-stack>
+          </fetcher.Form>
+        </s-section>
+      ) : null}
+      {result?.rows && result.columns ? (
         <fetcher.Form method="post">
           <input type="hidden" name="intent" value="import" />
           <input type="hidden" name="csv" value={csv} />
+          {CSV_COLUMNS.map((c) => <input key={c} type="hidden" name={`column.${c}`} value={result.columns!.mapping[c]} />)}
+          <input type="hidden" name="defaultStart" value={result.columns.defaultStart} />
           <s-section heading={`2. Check ${result.rows.length} lot(s)`}>
             <s-table>
               <s-table-header-row>

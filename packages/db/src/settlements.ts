@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { collectUntil, shouldBlock, usageFee } from "@card-auctions/core";
 import type { ShopSettings } from "@card-auctions/core";
+import { emitInvoice } from "./integrations.ts";
 import { enqueue } from "./outbox.ts";
 import type { NewJob } from "./outbox.ts";
-import { RuleError, syncLot } from "./repositories/auctions.ts";
+import { syncLot } from "./repositories/auctions.ts";
 import { getShopContext } from "./repositories/shops.ts";
 import { linkToken, sha256 } from "./secrets.ts";
 import { dbNow, inTransaction, lockAuction } from "./tx.ts";
 import type { Auction, Db, SecondChanceOffer, Settlement, Tx } from "./types.ts";
+import { RuleError } from "./errors.ts";
 
 const HOUR = 3_600_000;
 
@@ -121,10 +123,11 @@ export function markInvoiced(db: Db, settlementId: string, invoiceUrl: string | 
     const { settings } = await getShopContext(tx, settlement.shopId);
     const now = await dbNow(tx);
     const dueAt = new Date(now.getTime() + settings.paymentDeadlineHours * HOUR);
-    await tx.settlement.update({
+    const sent = await tx.settlement.update({
       where: { id: settlementId },
       data: { status: "INVOICED", invoicedAt: now, dueAt, invoiceUrl, remindersSent: pastReminders(settings, dueAt, now) },
     });
+    await emitInvoice(tx, "invoice.sent", sent);
   });
 }
 
@@ -266,7 +269,7 @@ export function lapseSettlement(db: Db, settlementId: string): Promise<boolean> 
     const now = await dbNow(tx);
     if (settlement?.status !== "INVOICED" || !settlement.dueAt || settlement.dueAt > now) return false;
     const ctx = await getShopContext(tx, settlement.shopId);
-    await tx.settlement.update({ where: { id: settlementId }, data: { status: "LAPSED" } });
+    await emitInvoice(tx, "invoice.lapsed", await tx.settlement.update({ where: { id: settlementId }, data: { status: "LAPSED" } }));
     await tx.settlementItem.updateMany({ where: { settlementId }, data: { active: false } });
     await enqueue(tx, [{
       shopId: settlement.shopId, type: "EMAIL_MERCHANT_UNPAID", payload: { settlementId }, key: settlementId,
@@ -392,7 +395,9 @@ export function markPaid(
       await refreshStrikes(tx, bidderId, ctx.settings, now, false);
     }
 
-    await tx.settlement.update({ where: { id }, data: { status: "PAID", paidAt: now, orderId: input.orderId } });
+    await emitInvoice(tx, "invoice.paid", await tx.settlement.update({
+      where: { id }, data: { status: "PAID", paidAt: now, orderId: input.orderId },
+    }));
     for (const auction of locked) {
       const item = settlement.items.find((i) => i.auctionId === auction.id)!;
       await syncLot(tx, await tx.auction.update({
@@ -424,7 +429,7 @@ export function cancelSettlement(db: Db, shopId: string, settlementId: string) {
     const settlement = await lockSettlement(tx, settlementId);
     if (!settlement || settlement.shopId !== shopId) throw new RuleError("NOT_FOUND", "Settlement not found.");
     if (["LAPSED", "CANCELLED"].includes(settlement.status)) return;
-    await tx.settlement.update({ where: { id: settlementId }, data: { status: "CANCELLED" } });
+    await emitInvoice(tx, "invoice.cancelled", await tx.settlement.update({ where: { id: settlementId }, data: { status: "CANCELLED" } }));
     await tx.settlementItem.updateMany({ where: { settlementId }, data: { active: false } });
     for (const { auctionId } of [...settlement.items].sort((a, b) => a.auctionId.localeCompare(b.auctionId))) {
       const auction = await lockAuction(tx, auctionId);

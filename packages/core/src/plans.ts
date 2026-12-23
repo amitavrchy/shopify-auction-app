@@ -14,6 +14,8 @@ export const FEATURES = {
   EVENTS: "Events with staggered closing",
   BUYERS_PREMIUM: "Buyer's premium",
   DISCORD: "Discord alerts",
+  LIVE_VIDEO: "Live video on event pages",
+  API: "Bidding API and webhooks",
 } as const;
 export type Feature = keyof typeof FEATURES;
 
@@ -29,7 +31,11 @@ export type PlanConfig = {
   monthlyAuctionLimit: number | null;
   features: Feature[];
 };
-export type PlatformConfig = { plans: Record<Plan, PlanConfig> };
+export type PlatformConfig = {
+  plans: Record<Plan, PlanConfig>;
+  /** Calls one API key may make per minute. */
+  apiPerMinute: number;
+};
 
 const STARTER_FEATURES: Feature[] = [
   "UNPAID_AUTOMATION",
@@ -42,6 +48,7 @@ const STARTER_FEATURES: Feature[] = [
 
 /** BUILD_SPEC 14. Starting values only: the app owner edits them in the admin. */
 export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
+  apiPerMinute: 120,
   plans: {
     FREE: {
       priceMinor: 0,
@@ -65,7 +72,7 @@ export const DEFAULT_PLATFORM_CONFIG: PlatformConfig = {
       usageFeeBps: 50,
       usageCapMinor: 30_000,
       monthlyAuctionLimit: null,
-      features: [...STARTER_FEATURES, "EVENTS", "BUYERS_PREMIUM", "DISCORD"],
+      features: [...STARTER_FEATURES, "EVENTS", "BUYERS_PREMIUM", "DISCORD", "LIVE_VIDEO", "API"],
     },
   },
 };

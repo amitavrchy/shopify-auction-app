@@ -1,8 +1,9 @@
 import { enqueue } from "./outbox.ts";
-import { cancelAuction, RuleError } from "./repositories/auctions.ts";
+import { cancelAuction } from "./repositories/auctions.ts";
 import { cancelSettlement } from "./settlements.ts";
 import { inTransaction } from "./tx.ts";
 import type { Db } from "./types.ts";
+import { RuleError } from "./errors.ts";
 
 /** products/delete: a product that is gone cannot be sold. */
 export async function cancelProductAuctions(db: Db, shopId: string, productId: string): Promise<number> {
@@ -82,6 +83,8 @@ export function uninstallShop(db: Db, domain: string): Promise<void> {
     await tx.settlement.updateMany({ where: open, data: { status: "CANCELLED" } });
     await tx.secondChanceOffer.updateMany({ where: { shopId, status: "OFFERED" }, data: { status: "EXPIRED" } });
     await tx.outboxJob.deleteMany({ where: { shopId, status: "PENDING" } });
+    await tx.apiKey.deleteMany({ where: { shopId } });
+    await tx.webhookEndpoint.updateMany({ where: { shopId }, data: { active: false } });
     await tx.shop.update({ where: { id: shopId }, data: {
       uninstalledAt: now, plan: "FREE", subscriptionId: null, usageLineItemId: null, agreedFeeBps: null, setupDone: [],
     } });

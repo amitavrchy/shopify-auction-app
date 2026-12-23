@@ -22,12 +22,15 @@ export class RetryLater extends Error {
   }
 }
 
-async function claim(db: Db, limit: number): Promise<OutboxJob[]> {
+/** Webhooks go to servers we do not run, so slow ones wait in a lane of their own. */
+export type Lane = "main" | "webhooks";
+
+async function claim(db: Db, limit: number, lane: Lane): Promise<OutboxJob[]> {
   // runAt doubles as the time of the claim, which is how stuck jobs are found.
   const rows = await db.$queryRaw<{ id: string }[]>`
     UPDATE "OutboxJob" SET status = 'RUNNING', "runAt" = clock_timestamp()
     WHERE id IN (
-      SELECT id FROM "OutboxJob" WHERE status = 'PENDING' AND "runAt" <= clock_timestamp()
+      SELECT id FROM "OutboxJob" WHERE status = 'PENDING' AND "runAt" <= clock_timestamp() AND (type = 'WEBHOOK') = ${lane === "webhooks"}
       ORDER BY "runAt" LIMIT ${limit} FOR UPDATE SKIP LOCKED)
     RETURNING id`;
   return rows.length ? db.outboxJob.findMany({ where: { id: { in: rows.map((r) => r.id) } } }) : [];
@@ -65,8 +68,8 @@ async function fail(db: Db, job: OutboxJob, error: unknown): Promise<void> {
   });
 }
 
-export async function processOutbox(db: Db, handlers: Handlers, limit = 20): Promise<number> {
-  const jobs = await claim(db, limit);
+export async function processOutbox(db: Db, handlers: Handlers, limit = 20, lane: Lane = "main"): Promise<number> {
+  const jobs = await claim(db, limit, lane);
   await Promise.all(
     jobs.map(async (job) => {
       try {

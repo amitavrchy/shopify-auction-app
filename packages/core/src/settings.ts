@@ -209,5 +209,6 @@ export function parsePlatformConfig(input: unknown): Parsed<PlatformConfig> {
     }
     plans[plan] = config;
   }
-  return { value: { plans }, errors: r.errors };
+  const apiPerMinute = r.int(obj(input), "apiPerMinute", [1, 10_000], DEFAULT_PLATFORM_CONFIG.apiPerMinute);
+  return { value: { plans, apiPerMinute }, errors: r.errors };
 }

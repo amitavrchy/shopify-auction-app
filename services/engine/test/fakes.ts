@@ -15,7 +15,8 @@ export function makeWorld(shopId: string) {
   const emails: Email[] = [];
   const posts: { url: string; embed: Embed }[] = [];
   const usage: { usdMinor: number; key: string; description: string }[] = [];
-  const problems: { usage?: Error; afterCreate?: boolean } = {};
+  const hooks: { url: string; secret: string; body: { id: string; event: string; data: Record<string, unknown> } }[] = [];
+  const problems: { webhook?: Error; usage?: Error; afterCreate?: boolean } = {};
   const asDraft = (id: string) => ({ id, name: `#D${id}`, invoiceUrl: `https://pay.example/${id}` });
 
   const shopify: ShopifyApi = {
@@ -54,6 +55,10 @@ export function makeWorld(shopId: string) {
   const handlers = createHandlers({
     db: prisma, shopify, sendEmail: async (e) => void emails.push(e),
     postDiscord: async (url, embed) => void posts.push({ url, embed }), usdRate: async (c) => (c === "EUR" ? 1.1 : 1),
+    sendWebhook: async (url, secret, body) => {
+      if (problems.webhook) throw problems.webhook;
+      hooks.push({ url, secret, body: JSON.parse(body) });
+    },
   });
   const done = new Set<string>();
   /** Runs this shop's jobs directly: other test files share the real queue. */
@@ -71,5 +76,5 @@ export function makeWorld(shopId: string) {
     }
   }
   const subjects = (to?: string) => emails.filter((e) => !to || e.to.startsWith(to)).map((e) => e.subject);
-  return { drafts, states, details, published, emails, posts, usage, problems, run, subjects };
+  return { drafts, states, details, published, emails, posts, usage, hooks, problems, run, subjects, handlers };
 }

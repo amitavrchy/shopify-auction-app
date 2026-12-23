@@ -1,6 +1,7 @@
 import { applyBid, hidesBids } from "@card-auctions/core";
 import type { BidError } from "@card-auctions/core";
 import { finishAuction } from "./closing.ts";
+import { emitAuction } from "./integrations.ts";
 import { enqueue, enqueueOutbidEmail } from "./outbox.ts";
 import { checkEligibility } from "./repositories/bidders.ts";
 import type { EligibilityError } from "./repositories/bidders.ts";
@@ -80,6 +81,7 @@ export function placeBid(db: Db, input: PlaceBidInput): Promise<BidSuccess | Bid
       where: { id: auction.id },
       data: stateColumns(result.newState),
     });
+    await emitAuction(tx, "bid.placed", updated);
     if (result.sale) {
       const sold = await finishAuction(tx, updated, result.sale, now);
       return { ok: true, auction: sold, replayed: false, you: { leading: true, maxAmount: result.sale.hammerPrice } };

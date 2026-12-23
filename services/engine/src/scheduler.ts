@@ -1,6 +1,6 @@
 import { hidesBids, monthKey } from "@card-auctions/core";
 import {
-  dbNow, discordEnabled, enqueue, getShopContext, inTransaction, syncLot,
+  dbNow, discordEnabled, emitAuction, enqueue, getShopContext, inTransaction, syncLot,
 } from "@card-auctions/db";
 import type { Db } from "@card-auctions/db";
 
@@ -27,6 +27,7 @@ export function startDueAuctions(db: Db, limit = 50): Promise<number> {
         });
       }
       await syncLot(tx, lot);
+      await emitAuction(tx, "auction.live", lot);
       if (discordEnabled(ctx, "live")) {
         await enqueue(tx, [{
           shopId: lot.shopId, type: "DISCORD_LIVE", payload: { auctionId: id }, key: id,

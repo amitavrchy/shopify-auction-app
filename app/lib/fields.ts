@@ -62,8 +62,7 @@ export const SETTINGS_FORM: FieldGroup[] = [
   ] },
 ];
 
-export const PLATFORM_FORM: (FieldGroup & { plan: (typeof PLANS)[number] })[] = PLANS.map((plan) => ({
-  plan,
+export const PLATFORM_FORM: FieldGroup[] = [...PLANS.map((plan): FieldGroup => ({
   heading: plan === "FREE" ? "Free" : plan === "STARTER" ? "Starter" : "Pro",
   fields: [
     ...(plan === "FREE" ? [] : ([
@@ -78,7 +77,9 @@ export const PLATFORM_FORM: (FieldGroup & { plan: (typeof PLANS)[number] })[] = 
       path: `${plan}.features.${f}`, label: FEATURES[f], kind: "bool",
     })),
   ],
-}));
+})), { heading: "Bidding API", fields: [
+  { path: "apiPerMinute", label: "Calls per key", kind: "int", suffix: "per minute" },
+] }];
 
 type Obj = Record<string, unknown>;
 const read = (source: unknown, path: string) =>
@@ -128,19 +129,19 @@ export const readSettingsForm = (form: FormData, current: ShopSettings, currency
 });
 
 export function readPlatformForm(form: FormData): unknown {
-  const values = readFields(form, PLATFORM_FORM, "USD") as Record<string, Obj>;
+  const { apiPerMinute, ...values } = readFields(form, PLATFORM_FORM, "USD") as Record<string, Obj>;
   const plans = Object.fromEntries(Object.entries(values).map(([plan, config]) => [plan, {
     ...config,
     ...(plan === "FREE" ? { priceMinor: 0, trialDays: 0, usageFeeBps: 0, usageCapMinor: 0 } : {}),
     features: Object.entries(config.features as Obj).filter(([, on]) => on).map(([f]) => f),
   }]));
-  return { plans };
+  return { plans, apiPerMinute };
 }
 
 /** Features as an object, the way the form addresses them. */
 export function platformFormValues(config: PlatformConfig) {
-  return Object.fromEntries(PLANS.map((plan) => [plan, {
+  return { apiPerMinute: config.apiPerMinute, ...Object.fromEntries(PLANS.map((plan) => [plan, {
     ...config.plans[plan],
     features: Object.fromEntries(config.plans[plan].features.map((f) => [f, true])),
-  }]));
+  }])) };
 }

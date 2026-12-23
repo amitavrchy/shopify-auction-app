@@ -22,6 +22,7 @@ export default function App() {
         <s-link href="/app/settlements">Payments</s-link>
         <s-link href="/app/bidders">Bidders</s-link>
         <s-link href="/app/settings">Settings</s-link>
+        <s-link href="/app/developers">Developers</s-link>
         <s-link href="/app/billing">Plan</s-link>
         {isPlatformAdmin ? <s-link href="/app/platform">App owner</s-link> : null}
       </s-app-nav>

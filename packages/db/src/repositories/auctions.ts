@@ -2,18 +2,12 @@ import { applyBid, monthKey, withinMonthlyLimit } from "@card-auctions/core";
 import type { AuctionState } from "@card-auctions/core";
 import type { Prisma } from "@prisma/client";
 import { finishAuction } from "../closing.ts";
+import { RuleError } from "../errors.ts";
+import { emitAuction } from "../integrations.ts";
 import { enqueue } from "../outbox.ts";
 import { dbNow, inTransaction, lockAuction, notifyAuction, stateColumns, toState } from "../tx.ts";
 import type { Auction, Db, Tx } from "../types.ts";
 import { getIncrementTable, getShopContext } from "./shops.ts";
-
-export class RuleError extends Error {
-  code: string;
-  constructor(code: string, message: string) {
-    super(message);
-    this.code = code;
-  }
-}
 
 /** This month's auctions: those that already went live plus those still waiting to. */
 export async function monthlyAuctionsUsed(tx: Tx, shopId: string, timezone: string, now: Date) {
@@ -145,7 +139,10 @@ export async function cancelAuctionTx(tx: Tx, shopId: string, auctionId: string)
     where: { id: auctionId },
     data: { status: "CANCELLED", closedAt: await dbNow(tx), version: { increment: 1 } },
   });
-  if (auction.status !== "DRAFT") await syncLot(tx, updated);
+  if (auction.status !== "DRAFT") {
+    await syncLot(tx, updated);
+    await emitAuction(tx, "auction.cancelled", updated);
+  }
   const bidders = await tx.bid.findMany({
     where: { auctionId, retractedAt: null }, distinct: ["bidderId"], select: { bidderId: true },
   });

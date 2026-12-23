@@ -1,4 +1,4 @@
-import { formatMoney, priceNow } from "@card-auctions/core";
+import { formatMoney, parseVideo, priceNow } from "@card-auctions/core";
 import type { Auction, ShopContext } from "@card-auctions/db";
 
 /** For text inside HTML that Shopify also runs as Liquid: braces must not start a tag. */
@@ -57,6 +57,15 @@ export const button = (label: string, path: string, options: { body?: object; do
     options.reload ? ` data-reload="1"` : ""}>${esc(label)}</button>`;
 /** The class comes last: the library adds a slash to links that end with their address. */
 export const link = (label: string, href: string) => `<a href="${esc(href)}" class="ca-btn">${esc(label)}</a>`;
+
+/** Twitch only plays inside a page whose address it is told; Liquid knows the shop's own. */
+export function video(address: string): string {
+  const v = parseVideo(address);
+  if (!v) return "";
+  const src = v.kind === "youtube" ? `https://www.youtube-nocookie.com/embed/${v.id}`
+    : `https://player.twitch.tv/?${v.kind === "twitch-channel" ? "channel" : "video"}=${v.id}&amp;autoplay=false&amp;parent={{ request.host }}`;
+  return `<div class="ca-video"><iframe src="${src}" title="Live video" allow="fullscreen; picture-in-picture; encrypted-media" allowfullscreen loading="lazy"></iframe></div>`;
+}
 
 export const formatter = (ctx: ShopContext) => ({
   money: (n: number, currency = ctx.shop.currency) => formatMoney(n, currency),

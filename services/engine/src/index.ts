@@ -5,6 +5,7 @@ import { createHandlers } from "./handlers/index.ts";
 import { loop } from "./loops.ts";
 import { LotReader } from "./lots.ts";
 import { postDiscord } from "./notify/discord.ts";
+import { createWebhookSender } from "./notify/webhook.ts";
 import { createEmailSender } from "./notify/email.ts";
 import { processOutbox, recoverStuckJobs } from "./outbox.ts";
 import { queueDailySummaries, queueEndingSoon, startDueAuctions, updateEventStatuses } from "./scheduler.ts";
@@ -29,6 +30,7 @@ const handlers = createHandlers({
   })),
   sendEmail: createEmailSender(env),
   postDiscord,
+  sendWebhook: createWebhookSender({ allowPrivate: env.ALLOW_PRIVATE_WEBHOOKS === "true" }),
   usdRate: createUsdRate(env.FX_RATES_URL || "https://open.er-api.com/v6/latest/USD"),
 });
 
@@ -61,6 +63,7 @@ const stops = [
     await queueDailySummaries(prisma);
   }),
   loop("outbox", 250, drain(20, () => processOutbox(prisma, handlers, 20))),
+  loop("webhooks", 250, drain(20, () => processOutbox(prisma, handlers, 20, "webhooks"))),
   loop("heartbeat", 5_000, () => beat(prisma, instance)),
   loop("watchdog", 10_000, async () => {
     await watchCloseLag(prisma);

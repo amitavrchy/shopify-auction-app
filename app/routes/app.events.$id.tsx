@@ -5,7 +5,7 @@ import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { parseDecimal, staggerEndTimes, toZoned } from "@card-auctions/core";
 import {
-  addEventLots, cancelEvent, moveEventLot, prisma, publishEvent, removeEventLot, RuleError, updateEvent,
+  addEventLots, cancelEvent, moveEventLot, prisma, publishEvent, removeEventLot, RuleError, setEventVideo, updateEvent,
 } from "@card-auctions/db";
 import { EventFields } from "../components/EventFields";
 import { ActionForm, flag, money, Result, Status, when } from "../components/ui";
@@ -30,7 +30,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const starts = toZoned(e.startsAt.getTime(), shop.timezone);
   const first = toZoned(e.firstLotEndsAt.getTime(), shop.timezone);
   return {
-    brand: brand(ctx), event: e, canPremium: ctx.can("BUYERS_PREMIUM"), canImport: ctx.can("CSV_IMPORT"),
+    brand: brand(ctx), event: e, canPremium: ctx.can("BUYERS_PREMIUM"), canImport: ctx.can("CSV_IMPORT"), canVideo: ctx.can("LIVE_VIDEO"),
     lots: lots.map((l, i) => ({ ...l, endsAt: e.status === "DRAFT" ? new Date(ends[i]) : l.endsAt })),
     values: {
       title: e.title, description: e.description ?? "", startsDate: starts.date, startsTime: starts.time,
@@ -76,6 +76,9 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       case "down":
         await moveEventLot(prisma, shop.id, id, auctionId, intent === "up" ? -1 : 1);
         return {};
+      case "video":
+        await setEventVideo(prisma, shop.id, id, String(form.get("videoUrl") ?? "").trim());
+        return "Video saved";
       case "publish":
         await publishEvent(prisma, shop.id, id);
         return "Event published";
@@ -89,7 +92,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
 };
 
 export default function EventPage() {
-  const { event: e, lots, brand, values, canPremium, canImport } = useLoaderData<typeof loader>();
+  const { event: e, lots, brand, values, canPremium, canImport, canVideo } = useLoaderData<typeof loader>();
   const draft = e.status === "DRAFT";
   const over = e.status === "ENDED" || e.status === "CANCELLED";
   const details = useFetcher<ActionResult>();
@@ -147,6 +150,15 @@ export default function EventPage() {
               </s-stack>
             </s-stack>
           </details.Form>
+        </s-section>
+      ) : null}
+
+      {canVideo && !over ? (
+        <s-section heading="Live video">
+          <ActionForm intent="video" button="Save video">
+            <s-text-field name="videoUrl" label="YouTube or Twitch address" value={e.videoUrl ?? ""}
+              details="Plays at the top of the event page. You can change it until the event is over. Leave empty for no video." />
+          </ActionForm>
         </s-section>
       ) : null}
 

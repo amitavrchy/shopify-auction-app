@@ -1,10 +1,11 @@
 import { currencyDigits, feeBps, formatMoney, hidesBids, priceNow, settlementTotals, usageFee } from "@card-auctions/core";
 import {
-  customerData, decrypt, getShopContext, lapseSettlement, linkToken, markInvoiced, markPaid, reportOutsideSale, settleWin,
+  customerData, decrypt, enqueue, getShopContext, lapseSettlement, linkToken, markInvoiced, markPaid, reportOutsideSale, settleWin,
 } from "@card-auctions/db";
 import type { Db, JobType, OutboxJob, ShopContext } from "@card-auctions/db";
 import type { UsdRate } from "../fx.ts";
 import type { PostDiscord } from "../notify/discord.ts";
+import type { SendWebhook } from "../notify/webhook.ts";
 import type { SendEmail } from "../notify/email.ts";
 import { formatTime, render } from "../notify/templates.ts";
 import type { Content, Lot } from "../notify/templates.ts";
@@ -14,10 +15,12 @@ import type { LotMetafield, ShopifyApi } from "../shopify/api.ts";
 
 export type HandlerDeps = {
   db: Db; shopify: ShopifyApi; sendEmail: SendEmail; postDiscord: PostDiscord; usdRate: UsdRate;
+  sendWebhook: SendWebhook;
 };
+const WEBHOOK_TRIES = 6;
 type Payload = Record<string, string | boolean | string[] | undefined>;
 
-export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }: HandlerDeps): Handlers {
+export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate, sendWebhook }: HandlerDeps): Handlers {
   const payloadOf = (job: OutboxJob) => job.payload as Payload;
   const lotUrl = (ctx: ShopContext, handle: string) => `https://${ctx.shop.domain}/products/${handle}`;
   const pageUrl = (ctx: ShopContext, path: string) => `https://${ctx.shop.domain}/apps/auction${path}`;
@@ -361,7 +364,7 @@ export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }:
       if (!incident) return;
       const heading = {
         CLOSE_LAG: "Some of your auctions closed late", PAID_AFTER_LAPSE: "A late payment needs your decision",
-        ORDER_CANCELLED: "An auction order was cancelled", OUTSIDE_SALE: "An auction item was bought without its invoice",
+        ORDER_CANCELLED: "An auction order was cancelled", WEBHOOK_OFF: "A webhook was turned off", OUTSIDE_SALE: "An auction item was bought without its invoice",
       }[incident.kind] ?? "Something needs your attention";
       await mailMerchant(await getShopContext(db, job.shopId), { subject: heading, heading, lines: [incident.detail] });
     },
@@ -378,6 +381,33 @@ export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }:
         ],
         ...(found ? { pre: JSON.stringify(found, null, 2) } : {}),
       });
+    },
+
+    WEBHOOK: async (job) => {
+      const { endpointId, ...body } = job.payload as { endpointId: string };
+      const endpoint = await db.webhookEndpoint.findUnique({ where: { id: endpointId } });
+      if (!endpoint?.active) return;
+      const shop = await db.shop.findUniqueOrThrow({ where: { id: job.shopId } });
+      try {
+        await sendWebhook(endpoint.url, decrypt(endpoint.secret), JSON.stringify({ id: job.id, shop: shop.domain, ...body }));
+        await db.webhookEndpoint.updateMany({ where: { id: endpointId }, data: { lastOkAt: new Date(), lastError: null } });
+      } catch (error) {
+        const lastError = (error instanceof Error ? error.message : String(error)).slice(0, 300);
+        // One delivery failed for over an hour: stop, instead of raising an alert for every event.
+        const giveUp = job.attempts >= WEBHOOK_TRIES - 1;
+        const { count } = await db.webhookEndpoint.updateMany({
+          where: { id: endpointId, active: true }, data: { lastError, ...(giveUp ? { active: false } : {}) },
+        });
+        if (!giveUp) throw error;
+        if (!count) return;
+        const incident = await db.incident.create({ data: {
+          shopId: job.shopId, kind: "WEBHOOK_OFF",
+          detail: `${endpoint.url} did not accept events for over an hour (${lastError}). Fix it, then turn the webhook on again under Developers.`,
+        } });
+        await enqueue(db, [{
+          shopId: job.shopId, type: "EMAIL_MERCHANT_INCIDENT", payload: { incidentId: incident.id }, key: incident.id,
+        }]);
+      }
     },
 
     DISCORD_LIVE: discord(0x2e7d5b, (t) => t, (ctx, a) =>

@@ -13,3 +13,5 @@ export * from "./fees.ts";
 export * from "./settings.ts";
 export * from "./time.ts";
 export * from "./discord.ts";
+export * from "./webhooks.ts";
+export * from "./video.ts";

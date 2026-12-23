@@ -26,6 +26,7 @@ const settlements = await import("../../app/routes/app.settlements");
 const settings = await import("../../app/routes/app.settings");
 const billing = await import("../../app/routes/app.billing");
 const platform = await import("../../app/routes/app.platform");
+const developers = await import("../../app/routes/app.developers");
 
 const auctionForm = {
   variantId: "gid://shopify/ProductVariant/11", startsDate: "2030-01-01", startsTime: "10:00", endsDate: "2030-01-08",
@@ -112,6 +113,25 @@ describe("auctions", () => {
     world.shop = owner;
     expect(await post(detail, { intent: "cancel" }, params)).toEqual({ ok: "Auction cancelled" });
     expect((await post(detail, { intent: "relist" }, params)).location).toMatch(/edit$/);
+  });
+});
+
+describe("developers", () => {
+  it("shows a key and a secret once, and never again", async () => {
+    world.plan = "PRO";
+    await show(developers);
+    const made = await post(developers, { intent: "key", name: "Website" }) as { secret: { value: string } };
+    expect(made.secret.value).toMatch(/^ca_/);
+    expect(await post(developers, { intent: "webhook", url: "http://example.com", events: "bid.placed" })).toHaveProperty("error");
+    const hook = await post(developers, { intent: "webhook", url: "https://example.com/x", events: "bid.placed" }) as { secret: { value: string } };
+    const page = await show(developers);
+    const all = page.html + JSON.stringify(page.data);
+    expect(all).toContain("https://example.com/x");
+    expect(all).not.toContain(made.secret.value);
+    expect(all).not.toContain(hook.secret.value);
+    world.plan = "FREE";
+    await prisma.shop.update({ where: { domain: world.shop }, data: { plan: "FREE" } });
+    expect(await post(developers, { intent: "key", name: "More" })).toHaveProperty("error");
   });
 });
 
@@ -251,6 +271,7 @@ describe("plans", () => {
     await expect(post(platform, {})).rejects.toMatchObject({ init: { status: 404 } });
     process.env.PLATFORM_ADMIN_SHOPS = `other.myshopify.com, ${world.shop}`;
     try {
+      await savePlatformConfig(prisma, DEFAULT_PLATFORM_CONFIG, "test");
       const { html } = await show(platform);
       const fields: Record<string, string> = {};
       for (const [tag] of html.matchAll(/<s-(?:text-field|number-field|checkbox)[^>]*>/g)) {

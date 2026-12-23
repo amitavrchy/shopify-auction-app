@@ -1,6 +1,6 @@
 import type { LoaderFunctionArgs } from "react-router";
 import { prisma } from "@card-auctions/db";
-import { card, esc, formatter, grid, link, page } from "../lib/pages.server";
+import { card, esc, formatter, grid, link, page, video } from "../lib/pages.server";
 import { requireShopper } from "../lib/shopper.server";
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
@@ -18,6 +18,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
       event.staggerSeconds ? `, then one every ${event.staggerSeconds} seconds` : ""}.`;
   const premium = event.buyersPremiumBps ? ` A buyer's premium of ${event.buyersPremiumBps / 100}% is added to the winning bid.` : "";
   return liquid(page(ctx, event.title, [
+    event.videoUrl && ctx.can("LIVE_VIDEO") ? video(event.videoUrl) : "",
     event.description ? `<p>${esc(event.description).replace(/\n/g, "<br>")}</p>` : "",
     `<p>${esc(facts + premium)}</p>`,
     open.length ? `<h2>Lots</h2>${grid(open.map((l) => card(ctx, l)))}` : "",
