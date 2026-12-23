@@ -1,0 +1,48 @@
+import type { Prisma } from "@prisma/client";
+import type { Tx } from "./types.ts";
+
+export type JobType =
+  | "SET_LOT_METAFIELD" | "SETTLE_WIN" | "CREATE_INVOICE" | "SEND_INVOICE" | "DELETE_DRAFT_ORDER"
+  | "USAGE_RECORD"
+  | "EMAIL_OUTBID" | "EMAIL_YOU_WON" | "EMAIL_REMINDER" | "EMAIL_RECEIPT" | "EMAIL_STRIKE"
+  | "EMAIL_OFFER" | "EMAIL_CANCELLED" | "EMAIL_MERCHANT_UNPAID" | "EMAIL_MERCHANT_UNSOLD"
+  | "EMAIL_MERCHANT_SUMMARY" | "EMAIL_MERCHANT_INCIDENT"
+  | "DISCORD_LIVE" | "DISCORD_ENDING_SOON" | "DISCORD_SOLD";
+
+export type NewJob = {
+  shopId: string;
+  type: JobType;
+  payload: Prisma.InputJsonObject;
+  /** The type is added in front; the same key never runs twice. */
+  key: string;
+  runAt?: Date;
+};
+
+export async function enqueue(tx: Tx, jobs: NewJob[]): Promise<void> {
+  if (!jobs.length) return;
+  await tx.outboxJob.createMany({
+    data: jobs.map(({ key, ...job }) => ({ ...job, dedupeKey: `${job.type}:${key}` })),
+    skipDuplicates: true,
+  });
+}
+
+/** At most one outbid email per lot and bidder within the shop's cooldown. */
+export async function enqueueOutbidEmail(
+  tx: Tx,
+  input: { shopId: string; auctionId: string; bidderId: string; version: number; now: Date; cooldownSec: number },
+): Promise<void> {
+  const { shopId, auctionId, bidderId, now } = input;
+  const base = `${auctionId}:${bidderId}`;
+  const payload = { auctionId, bidderId };
+  if (input.cooldownSec === 0) {
+    return enqueue(tx, [{ shopId, type: "EMAIL_OUTBID", payload, key: `${base}:v${input.version}` }]);
+  }
+  const span = input.cooldownSec * 1000;
+  const bucket = Math.floor(now.getTime() / span);
+  const previous = await tx.outboxJob.findUnique({
+    where: { dedupeKey: `EMAIL_OUTBID:${base}:${bucket - 1}` },
+    select: { createdAt: true },
+  });
+  if (previous && now.getTime() - previous.createdAt.getTime() < span) return;
+  await enqueue(tx, [{ shopId, type: "EMAIL_OUTBID", payload, key: `${base}:${bucket}` }]);
+}

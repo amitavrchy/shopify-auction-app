@@ -1,3 +1,4 @@
 # Engine
-Reserved for the Fastify engine. Phase 4 implements closing, scheduling,
-outbox processing, SSE, the public API, and health/status endpoints.
+The always-on service: closes auctions, runs the schedule, works through the
+outbox, and streams live prices. Start it with `npm run dev:engine`. Several
+instances can share one database; give each its own `ENGINE_INSTANCE_ID`.

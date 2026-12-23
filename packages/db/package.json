@@ -3,8 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "exports": "./src/client.ts",
+  "exports": "./src/index.ts",
   "dependencies": {
+    "@card-auctions/core": "*",
     "@prisma/client": "^6.19.0"
   }
 }

@@ -14,21 +14,362 @@ datasource db {
 }
 
 model Session {
-  id            String    @id
-  shop          String
-  state         String
-  isOnline      Boolean   @default(false)
-  scope         String?
-  expires       DateTime?
-  accessToken   String
-  userId        BigInt?
-  firstName     String?
-  lastName      String?
-  email         String?
-  accountOwner  Boolean   @default(false)
-  locale        String?
-  collaborator  Boolean?  @default(false)
-  emailVerified Boolean?  @default(false)
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
   refreshToken        String?
   refreshTokenExpires DateTime?
+}
+
+enum Plan {
+  FREE
+  STARTER
+  PRO
+}
+
+enum AuctionStatus {
+  DRAFT
+  SCHEDULED
+  LIVE
+  ENDED
+  CANCELLED
+}
+
+enum AuctionOutcome {
+  SOLD
+  BOUGHT_NOW
+  RESERVE_NOT_MET
+  NO_BIDS
+  UNSOLD
+}
+
+enum EventStatus {
+  DRAFT
+  SCHEDULED
+  LIVE
+  ENDED
+  CANCELLED
+}
+
+enum BidderStatus {
+  ACTIVE
+  PENDING_APPROVAL
+  BLOCKED
+}
+
+enum BidKind {
+  MANUAL
+  AUTO
+  BUY_NOW
+}
+
+enum SettlementStatus {
+  COLLECTING
+  INVOICING
+  INVOICED
+  PAID
+  LAPSED
+  CANCELLED
+}
+
+enum SettlementItemSource {
+  WIN
+  BUY_NOW
+  SECOND_CHANCE
+}
+
+enum OfferStatus {
+  OFFERED
+  ACCEPTED
+  DECLINED
+  EXPIRED
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  DONE
+  DEAD
+}
+
+model Shop {
+  id              String    @id @default(cuid())
+  domain          String    @unique // example.myshopify.com
+  plan            Plan      @default(FREE)
+  subscriptionId  String?
+  usageLineItemId String? // AppSubscriptionLineItem GID for usage records
+  currency        String    @default("USD")
+  timezone        String    @default("UTC") // IANA
+  settings        Json // see ShopSettings type below
+  installedAt     DateTime  @default(now()) @db.Timestamptz(3)
+  uninstalledAt   DateTime? @db.Timestamptz(3)
+  auctions        Auction[]
+  events          Event[]
+  bidders         Bidder[]
+}
+
+model Event {
+  id               String      @id @default(cuid())
+  shopId           String
+  shop             Shop        @relation(fields: [shopId], references: [id])
+  title            String
+  description      String?
+  startsAt         DateTime    @db.Timestamptz(3)
+  firstLotEndsAt   DateTime    @db.Timestamptz(3)
+  staggerSeconds   Int         @default(60)
+  buyersPremiumBps Int         @default(0)
+  status           EventStatus @default(DRAFT)
+  isTest           Boolean     @default(false)
+  createdAt        DateTime    @default(now()) @db.Timestamptz(3)
+  lots             Auction[]
+
+  @@index([shopId, status])
+}
+
+model Auction {
+  id                 String              @id @default(cuid())
+  shopId             String
+  shop               Shop                @relation(fields: [shopId], references: [id])
+  eventId            String?
+  event              Event?              @relation(fields: [eventId], references: [id])
+  lotNumber          Int?
+  productId          String // gid://shopify/Product/..
+  variantId          String // gid://shopify/ProductVariant/..
+  productHandle      String
+  title              String // snapshot
+  imageUrl           String?
+  status             AuctionStatus       @default(DRAFT)
+  outcome            AuctionOutcome?
+  startsAt           DateTime            @db.Timestamptz(3)
+  endsAt             DateTime            @db.Timestamptz(3) // current end (moves with soft close)
+  originalEndsAt     DateTime            @db.Timestamptz(3)
+  extensionCount     Int                 @default(0)
+  maxExtensions      Int?
+  softCloseWindowSec Int                 @default(120)
+  softCloseExtendSec Int                 @default(120)
+  startPrice         Int // minor units
+  reservePrice       Int?
+  buyNowPrice        Int?
+  buyNowUntilReserve Boolean             @default(false)
+  currentPrice       Int
+  bidCount           Int                 @default(0)
+  leaderBidderId     String?
+  leaderMaxBid       Int? // SECRET: never send to storefront
+  buyersPremiumBps   Int                 @default(0) // copied from the event
+  incrementTableId   String?
+  requiresApproval   Boolean             @default(false)
+  isTest             Boolean             @default(false)
+  winnerBidderId     String?
+  hammerPrice        Int?
+  version            Int                 @default(0)
+  endingSoonQueued   Boolean             @default(false)
+  closedAt           DateTime?           @db.Timestamptz(3)
+  createdAt          DateTime            @default(now()) @db.Timestamptz(3)
+  bids               Bid[]
+  details            LotDetails?
+  settlementItems    SettlementItem[]
+  offers             SecondChanceOffer[]
+
+  @@index([status, endsAt])
+  @@index([status, startsAt])
+  @@index([shopId, status])
+  @@index([shopId, productHandle])
+}
+
+model LotDetails {
+  auctionId  String  @id
+  auction    Auction @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  grader     String? // PSA | BGS | CGC | SGC | Other
+  grade      String?
+  certNumber String?
+  condition  String?
+  year       String?
+  setName    String?
+  cardNumber String?
+}
+
+model Bidder {
+  id                String              @id @default(cuid())
+  shopId            String
+  shop              Shop                @relation(fields: [shopId], references: [id])
+  customerId        String // gid://shopify/Customer/..
+  handle            String // masked public name, e.g. "j***n"
+  status            BidderStatus        @default(ACTIVE)
+  approvedHighValue Boolean             @default(false)
+  strikeCount       Int                 @default(0)
+  outbidEmails      Boolean             @default(true)
+  termsAcceptedAt   DateTime?           @db.Timestamptz(3)
+  createdAt         DateTime            @default(now()) @db.Timestamptz(3)
+  bids              Bid[]
+  settlements       Settlement[]
+  strikes           Strike[]
+  offers            SecondChanceOffer[]
+
+  @@unique([shopId, customerId])
+}
+
+model Bid {
+  id             String    @id @default(cuid())
+  auctionId      String
+  auction        Auction   @relation(fields: [auctionId], references: [id])
+  bidderId       String
+  bidder         Bidder    @relation(fields: [bidderId], references: [id])
+  maxAmount      Int
+  visiblePrice   Int // price after this bid was applied
+  kind           BidKind
+  idempotencyKey String? // null for AUTO bids
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3) // set from clock_timestamp() inside the transaction
+  retractedAt    DateTime? @db.Timestamptz(3)
+  retractReason  String?
+
+  @@unique([auctionId, idempotencyKey])
+  @@index([auctionId, createdAt])
+}
+
+model Settlement {
+  id            String           @id @default(cuid())
+  shopId        String
+  bidderId      String
+  bidder        Bidder           @relation(fields: [bidderId], references: [id])
+  status        SettlementStatus @default(COLLECTING)
+  collectUntil  DateTime         @db.Timestamptz(3)
+  draftOrderId  String?
+  invoiceUrl    String?
+  orderId       String?
+  subtotal      Int              @default(0)
+  buyersPremium Int              @default(0)
+  shipping      Int              @default(0)
+  total         Int              @default(0)
+  currency      String
+  invoicedAt    DateTime?        @db.Timestamptz(3)
+  dueAt         DateTime?        @db.Timestamptz(3)
+  paidAt        DateTime?        @db.Timestamptz(3)
+  remindersSent Int              @default(0)
+  usageRecordId String?
+  isTest        Boolean          @default(false)
+  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
+  items         SettlementItem[]
+
+  @@index([status, collectUntil])
+  @@index([status, dueAt])
+  @@index([shopId, bidderId, status])
+}
+
+model SettlementItem {
+  id           String               @id @default(cuid())
+  settlementId String
+  settlement   Settlement           @relation(fields: [settlementId], references: [id])
+  auctionId    String
+  auction      Auction              @relation(fields: [auctionId], references: [id])
+  price        Int
+  premiumBps   Int                  @default(0)
+  source       SettlementItemSource
+  active       Boolean              @default(true) // false once its settlement lapses/cancels
+
+  @@index([auctionId])
+}
+
+// Enforce "one ACTIVE item per auction" with a partial unique index in a SQL migration:
+// CREATE UNIQUE INDEX settlement_item_one_active ON "SettlementItem"("auctionId") WHERE active;
+
+model SecondChanceOffer {
+  id        String      @id @default(cuid())
+  shopId    String
+  auctionId String
+  auction   Auction     @relation(fields: [auctionId], references: [id])
+  bidderId  String
+  bidder    Bidder      @relation(fields: [bidderId], references: [id])
+  price     Int
+  status    OfferStatus @default(OFFERED)
+  tokenHash String      @unique // sha256 of a random 32-byte token sent by email
+  expiresAt DateTime    @db.Timestamptz(3)
+  createdAt DateTime    @default(now()) @db.Timestamptz(3)
+
+  @@index([status, expiresAt])
+}
+
+model Strike {
+  id           String    @id @default(cuid())
+  shopId       String
+  bidderId     String
+  bidder       Bidder    @relation(fields: [bidderId], references: [id])
+  settlementId String    @unique
+  reason       String
+  createdAt    DateTime  @default(now()) @db.Timestamptz(3)
+  clearedAt    DateTime? @db.Timestamptz(3)
+
+  @@index([bidderId])
+}
+
+model OutboxJob {
+  id        String    @id @default(cuid())
+  shopId    String
+  type      String // see 9.5 job types
+  payload   Json
+  dedupeKey String    @unique
+  status    JobStatus @default(PENDING)
+  attempts  Int       @default(0)
+  runAt     DateTime  @default(now()) @db.Timestamptz(3)
+  lastError String?
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([status, runAt])
+}
+
+model IncrementTable {
+  id     String @id @default(cuid())
+  shopId String
+  name   String
+  steps  Json // [{ fromMinor: 0, incrementMinor: 5 }, ...] sorted by fromMinor
+}
+
+model UsageCounter {
+  shopId       String
+  month        String // "2026-12" in shop timezone
+  liveAuctions Int    @default(0)
+
+  @@id([shopId, month])
+}
+
+model WorkerHeartbeat {
+  workerId   String   @id
+  lastBeatAt DateTime @db.Timestamptz(3)
+}
+
+model CloseMetric {
+  auctionId   String   @id
+  scheduledAt DateTime @db.Timestamptz(3)
+  closedAt    DateTime @db.Timestamptz(3)
+  lagMs       Int
+
+  @@index([closedAt])
+}
+
+model Incident {
+  id         String    @id @default(cuid())
+  shopId     String? // null = platform-wide
+  kind       String // CLOSE_LAG | JOB_DEAD | ENGINE_DOWN
+  detail     String
+  startedAt  DateTime  @default(now()) @db.Timestamptz(3)
+  resolvedAt DateTime? @db.Timestamptz(3)
+}
+
+// One row ("platform"): plan prices, fees, caps and limits, edited by the app owner.
+model PlatformSetting {
+  id        String   @id
+  value     Json
+  updatedBy String
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }

@@ -23,7 +23,9 @@
     "db:migrate:deploy": "prisma migrate deploy --schema packages/db/prisma/schema.prisma",
     "db:studio": "prisma studio --schema packages/db/prisma/schema.prisma",
     "test": "vitest run --config vitest.config.ts",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "dev:engine": "npm run dev --workspace @card-auctions/engine",
+    "start:engine": "npm run start --workspace @card-auctions/engine"
   },
   "type": "module",
   "engines": {
@@ -82,7 +84,7 @@
     "qs": "^6.16.0"
   },
   "version": "0.1.0",
-  "description": "Card Auctions for Shopify — Phase 1 scaffold",
+  "description": "Card Auctions for Shopify",
   "prisma": {
     "schema": "packages/db/prisma/schema.prisma"
   }
