@@ -48,7 +48,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const action = s.status === "COLLECTING"
       ? button("Pay now", "/apps/auction/pay-now", { done: "Your invoice is being made. You get it by email in a minute." })
       : s.status === "INVOICED" && s.invoiceUrl ? link("Pay invoice", s.invoiceUrl) : "";
-    return `<li><div>${s.items.map((i) => `${lot(i.auction)} ${esc(money(i.price, s.currency))}`).join("<br>")}<br>${esc(state)}</div><span class="ca-num">${
+    return `<li><div>${s.items.map((i) => `${lot(i.auction)}${s.items.length > 1 ? ` ${esc(money(i.price, s.currency))}` : ""}`).join("<br>")}<br>${esc(state)}</div><span class="ca-num">${
       esc(money(total, s.currency))}${s.total ? "" : " plus shipping"}</span>${action}</li>`;
   };
   const toPay = invoices.filter((s) => ["COLLECTING", "INVOICING", "INVOICED"].includes(s.status));

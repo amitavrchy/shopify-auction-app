@@ -1,0 +1,4 @@
+{
+  "name": "Auction checkout guard",
+  "description": "Only the winner can check out an auction item."
+}

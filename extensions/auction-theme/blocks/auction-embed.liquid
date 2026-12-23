@@ -1,0 +1,22 @@
+{% render 'ca-config', engine: app.metafields.engine.url.value %}
+<div data-ca-embed {% if block.settings.badges %}data-badges{% endif %} hidden></div>
+{%- assign lot_state = product.metafields['$app'].auction_state.value -%}
+{%- if lot_state -%}
+  {%- comment -%} For looks only: the checkout guard is what stops a sale. {%- endcomment -%}
+  <style>
+    form[action*='/cart/add'] [type='submit'], form[action*='/cart/add'] .shopify-payment-button,
+    .shopify-payment-button, product-form [type='submit'] { display: none !important; }
+  </style>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "Auction badges",
+  "target": "body",
+  "stylesheet": "auction.css",
+  "javascript": "auction.js",
+  "settings": [
+    { "type": "checkbox", "id": "badges", "label": "Show the current bid on product links", "default": true }
+  ]
+}
+{% endschema %}

@@ -1,0 +1,22 @@
+query CartValidationsGenerateRunInput {
+  cart {
+    buyerIdentity {
+      customer {
+        id
+      }
+    }
+    lines {
+      merchandise {
+        __typename
+        ... on ProductVariant {
+          product {
+            id
+            auctionState: metafield(namespace: "$app", key: "auction_state") {
+              jsonValue
+            }
+          }
+        }
+      }
+    }
+  }
+}

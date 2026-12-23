@@ -1,0 +1,17 @@
+{%- comment -%} Settings and words for assets/auction.js. {%- endcomment -%}
+<script type="application/json" data-ca-config>
+  {
+    "engine": {{ engine | json }},
+    "shop": {{ shop.permanent_domain | json }},
+    "currency": {{ shop.currency | json }},
+    "locale": {{ request.locale.iso_code | json }},
+    "login": {{ routes.account_login_url | json }},
+    "customer": {% if customer %}true{% else %}false{% endif %},
+    "text": {
+      {%- assign keys = 'current,starting,final,ended_price,ends,opens,closing,ended,not_sold,cancelled,bids_one,bids_other,reserve_met,reserve_not_met,min,buy_now,buy_confirm,leading,outbid,won,watch,watching,extended' | split: ',' -%}
+      {%- for key in keys -%}{%- assign path = 'bid.' | append: key -%}{{ key | json }}: {{ path | t | json }},{%- endfor -%}
+      {%- assign codes = 'AMOUNT,BID_TOO_LOW,BID_NOT_HIGHER,TERMS_REQUIRED,BLOCKED,APPROVAL_REQUIRED,AUCTION_ENDED,AUCTION_NOT_LIVE,BUY_NOW_UNAVAILABLE,RATE_LIMITED,OTHER' | split: ',' -%}
+      {%- for key in codes -%}{%- assign path = 'error.' | append: key -%}{{ key | json }}: {{ path | t | json }}{%- unless forloop.last -%},{%- endunless -%}{%- endfor -%}
+    }
+  }
+</script>

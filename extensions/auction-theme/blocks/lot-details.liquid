@@ -1,0 +1,30 @@
+{%- assign facts = product.metafields['$app'] -%}
+{%- assign keys = 'grader,grade,cert_number,condition,year,set_name,card_number' | split: ',' -%}
+{%- capture rows -%}
+  {%- for key in keys -%}
+    {%- assign value = facts[key].value -%}
+    {%- if value != blank -%}
+      {%- assign label = 'details.' | append: key -%}
+      <div>
+        <dt>{{ label | t }}</dt>
+        <dd>
+          {{ value | escape }}
+          {%- if key == 'cert_number' and facts.grader.value == 'PSA' %}
+            <a href="https://www.psacard.com/cert/{{ value | url_encode }}" target="_blank" rel="noopener">{{ 'details.verify' | t }}</a>
+          {%- endif -%}
+        </dd>
+      </div>
+    {%- endif -%}
+  {%- endfor -%}
+{%- endcapture -%}
+{%- if rows != blank -%}<dl class="ca-details">{{ rows }}</dl>{%- endif -%}
+
+{% schema %}
+{
+  "name": "Lot details",
+  "target": "content",
+  "stylesheet": "auction.css",
+  "enabled_on": { "templates": ["product"] },
+  "settings": []
+}
+{% endschema %}

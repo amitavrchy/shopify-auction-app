@@ -1,0 +1,55 @@
+{%- assign lot_state = product.metafields['$app'].auction_state.value -%}
+{% render 'ca-config', engine: app.metafields.engine.url.value %}
+<section
+  class="ca-panel"
+  data-ca-panel
+  data-handle="{{ product.handle | escape }}"
+  style="--ca-accent: {{ block.settings.accent }}; --ca-accent-text: {{ block.settings.accent_text }}"
+  aria-label="{{ 'bid.current' | t }}"
+  {% unless lot_state or request.design_mode %}hidden{% endunless %}
+>
+  <div class="ca-panel__head">
+    <p class="ca-price"><span data-ca="price-label">{{ 'bid.current' | t }}</span> <strong data-ca="price">&nbsp;</strong></p>
+    <p class="ca-time"><span data-ca="time-label">{{ 'bid.ends' | t }}</span> <strong data-ca="time">&nbsp;</strong></p>
+  </div>
+  <p class="ca-facts"><span data-ca="bids"></span> <span data-ca="reserve"></span> <span data-ca="extended" role="status"></span></p>
+  <p class="ca-status" data-ca="status" role="status" hidden></p>
+  <p data-ca="pay" hidden><a href="/apps/auction/me">{{ 'bid.pay' | t }}</a></p>
+
+  <form data-ca="form" novalidate hidden>
+    <label for="ca-max-{{ block.id }}">{{ 'bid.your_max' | t }} ({{ shop.currency }})</label>
+    <div class="ca-row">
+      <input id="ca-max-{{ block.id }}" data-ca="max" type="text" inputmode="decimal" autocomplete="off" aria-describedby="ca-help-{{ block.id }} ca-error-{{ block.id }}">
+      <button type="submit" class="ca-button ca-button--main" data-ca="place">{{ 'bid.place' | t }}</button>
+    </div>
+    <p class="ca-small" id="ca-help-{{ block.id }}"><span data-ca="min"></span>. {{ 'bid.explain' | t }}</p>
+    <div data-ca="terms" hidden>
+      <label class="ca-check"><input type="checkbox" data-ca="accept"> <span>{{ 'bid.terms' | t }}</span></label>
+      <details><summary>{{ 'bid.read_terms' | t }}</summary><p data-ca="terms-text"></p></details>
+    </div>
+    <button type="button" class="ca-button" data-ca="buy" hidden></button>
+  </form>
+  <p class="ca-error" id="ca-error-{{ block.id }}" data-ca="error" role="alert" hidden></p>
+  <a class="ca-button ca-button--main" data-ca="login" href="{{ routes.account_login_url }}?return_url={{ product.url | url_encode }}" hidden>{{ 'bid.login' | t }}</a>
+  <p data-ca="watch-row" hidden>
+    <button type="button" class="ca-link" data-ca="watch" aria-pressed="false">{{ 'bid.watch' | t }}</button>
+    <span class="ca-small">{{ 'bid.watch_note' | t }}</span>
+  </p>
+  <details data-ca="history" hidden><summary>{{ 'bid.history' | t }}</summary><ol data-ca="bids-list"></ol></details>
+  <noscript><p>{{ 'bid.no_js' | t }}</p></noscript>
+  {% if request.design_mode and lot_state == blank %}<p class="ca-small">{{ 'bid.preview' | t }}</p>{% endif %}
+</section>
+
+{% schema %}
+{
+  "name": "Bid panel",
+  "target": "content",
+  "stylesheet": "auction.css",
+  "javascript": "auction.js",
+  "enabled_on": { "templates": ["product"] },
+  "settings": [
+    { "type": "color", "id": "accent", "label": "Button color", "default": "#1f1f1f" },
+    { "type": "color", "id": "accent_text", "label": "Button text color", "default": "#ffffff" }
+  ]
+}
+{% endschema %}

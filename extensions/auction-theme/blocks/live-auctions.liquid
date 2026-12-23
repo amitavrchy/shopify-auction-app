@@ -1,0 +1,20 @@
+{% render 'ca-config', engine: app.metafields.engine.url.value %}
+<div class="ca-live" data-ca-live data-limit="{{ block.settings.limit }}">
+  {% if block.settings.heading != blank %}<h2>{{ block.settings.heading | escape }}</h2>{% endif %}
+  <ul class="ca-live__grid" data-ca="grid" style="min-height: 320px"></ul>
+  <p data-ca="empty" hidden>{{ 'live.empty' | t }}</p>
+  <p><a href="/apps/auction">{{ 'live.all' | t }}</a></p>
+</div>
+
+{% schema %}
+{
+  "name": "Live auctions",
+  "target": "content",
+  "stylesheet": "auction.css",
+  "javascript": "auction.js",
+  "settings": [
+    { "type": "text", "id": "heading", "label": "Heading", "default": "Live auctions" },
+    { "type": "range", "id": "limit", "label": "Lots to show", "min": 2, "max": 24, "step": 1, "default": 8 }
+  ]
+}
+{% endschema %}
