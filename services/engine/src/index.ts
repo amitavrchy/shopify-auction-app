@@ -1,18 +1,36 @@
-import { prisma } from "@card-auctions/db";
+import { encrypt, expireOffers, invoiceDueSettlements, prisma, queueLapses, queueReminders } from "@card-auctions/db";
 import { closeDueAuctions } from "./closer.ts";
+import { createUsdRate } from "./fx.ts";
+import { createHandlers } from "./handlers/index.ts";
 import { loop } from "./loops.ts";
 import { LotReader } from "./lots.ts";
+import { postDiscord } from "./notify/discord.ts";
+import { createEmailSender } from "./notify/email.ts";
 import { processOutbox, recoverStuckJobs } from "./outbox.ts";
-import type { Handlers } from "./outbox.ts";
-import { queueEndingSoon, startDueAuctions, updateEventStatuses } from "./scheduler.ts";
+import { queueDailySummaries, queueEndingSoon, startDueAuctions, updateEventStatuses } from "./scheduler.ts";
 import { buildServer } from "./server.ts";
+import { createShopifyApi } from "./shopify/api.ts";
+import { createGraphQL } from "./shopify/transport.ts";
 import { SseHub } from "./sse.ts";
 import { beat, recordDowntime, watchCloseLag } from "./status.ts";
 
 const { env } = process;
 if (!env.DATABASE_URL) throw new Error("DATABASE_URL is required");
 const instance = env.ENGINE_INSTANCE_ID || `engine-${process.pid}`;
-const handlers: Handlers = {};
+encrypt("check"); // fails now, not at the first Discord post, when ENCRYPTION_KEY is wrong
+if (!env.SHOPIFY_API_KEY || !env.SHOPIFY_API_SECRET) {
+  console.warn("SHOPIFY_API_KEY / SHOPIFY_API_SECRET are not set: Shopify tokens cannot be renewed");
+}
+const handlers = createHandlers({
+  db: prisma,
+  shopify: createShopifyApi(createGraphQL({
+    db: prisma, apiVersion: env.SHOPIFY_API_VERSION || "2026-10",
+    apiKey: env.SHOPIFY_API_KEY ?? "", apiSecret: env.SHOPIFY_API_SECRET ?? "",
+  })),
+  sendEmail: createEmailSender(env),
+  postDiscord,
+  usdRate: createUsdRate(env.FX_RATES_URL || "https://open.er-api.com/v6/latest/USD"),
+});
 
 const reader = new LotReader(prisma);
 const hub = new SseHub(reader, env.DATABASE_URL);
@@ -34,6 +52,13 @@ const stops = [
     await startDueAuctions(prisma);
     await queueEndingSoon(prisma);
     await updateEventStatuses(prisma);
+    await invoiceDueSettlements(prisma);
+    await expireOffers(prisma);
+    await queueLapses(prisma);
+  }),
+  loop("reminders", 30_000, async () => {
+    await queueReminders(prisma);
+    await queueDailySummaries(prisma);
   }),
   loop("outbox", 250, drain(20, () => processOutbox(prisma, handlers, 20))),
   loop("heartbeat", 5_000, () => beat(prisma, instance)),

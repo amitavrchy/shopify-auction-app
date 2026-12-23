@@ -69,3 +69,22 @@ export async function updateEventStatuses(db: Db): Promise<void> {
       AND NOT EXISTS (
         SELECT 1 FROM "Auction" a WHERE a."eventId" = e.id AND a.status IN ('SCHEDULED', 'LIVE'))`;
 }
+
+/** One summary per shop per day, at the hour the merchant chose in their own time zone. */
+export async function queueDailySummaries(db: Db, now = new Date()): Promise<void> {
+  const shops = await db.shop.findMany({ where: { uninstalledAt: null }, select: { id: true } });
+  for (const { id } of shops) {
+    const ctx = await getShopContext(db, id);
+    if (!ctx.can("DAILY_SUMMARY")) continue;
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-CA", {
+        timeZone: ctx.shop.timezone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hourCycle: "h23",
+      }).formatToParts(now).map((p) => [p.type, p.value]),
+    );
+    if (Number(parts.hour) !== ctx.settings.dailySummaryHour) continue;
+    await enqueue(db, [{
+      shopId: id, type: "EMAIL_MERCHANT_SUMMARY", payload: { to: now.toISOString() },
+      key: `${id}:${parts.year}-${parts.month}-${parts.day}`,
+    }]);
+  }
+}

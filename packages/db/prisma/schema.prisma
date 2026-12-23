@@ -239,28 +239,32 @@ model Bid {
 }
 
 model Settlement {
-  id            String           @id @default(cuid())
-  shopId        String
-  bidderId      String
-  bidder        Bidder           @relation(fields: [bidderId], references: [id])
-  status        SettlementStatus @default(COLLECTING)
-  collectUntil  DateTime         @db.Timestamptz(3)
-  draftOrderId  String?
-  invoiceUrl    String?
-  orderId       String?
-  subtotal      Int              @default(0)
-  buyersPremium Int              @default(0)
-  shipping      Int              @default(0)
-  total         Int              @default(0)
-  currency      String
-  invoicedAt    DateTime?        @db.Timestamptz(3)
-  dueAt         DateTime?        @db.Timestamptz(3)
-  paidAt        DateTime?        @db.Timestamptz(3)
-  remindersSent Int              @default(0)
-  usageRecordId String?
-  isTest        Boolean          @default(false)
-  createdAt     DateTime         @default(now()) @db.Timestamptz(3)
-  items         SettlementItem[]
+  id             String           @id @default(cuid())
+  shopId         String
+  bidderId       String
+  bidder         Bidder           @relation(fields: [bidderId], references: [id])
+  status         SettlementStatus @default(COLLECTING)
+  collectUntil   DateTime         @db.Timestamptz(3)
+  draftOrderId   String?
+  invoiceUrl     String?
+  orderId        String?
+  subtotal       Int              @default(0)
+  buyersPremium  Int              @default(0)
+  shipping       Int              @default(0)
+  total          Int              @default(0)
+  currency       String
+  invoicedAt     DateTime?        @db.Timestamptz(3)
+  dueAt          DateTime?        @db.Timestamptz(3)
+  paidAt         DateTime?        @db.Timestamptz(3)
+  remindersSent  Int              @default(0)
+  draftOrderName String?
+  usageFeeMinor  Int? // fee charged, in US cents
+  usageFxRate    Float? // shop currency to USD rate used
+  usageNote      String?
+  usageRecordId  String?
+  isTest         Boolean          @default(false)
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+  items          SettlementItem[]
 
   @@index([status, collectUntil])
   @@index([status, dueAt])

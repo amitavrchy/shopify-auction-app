@@ -61,6 +61,9 @@ export async function watchCloseLag(db: Db): Promise<void> {
   }
 }
 
+/** Other kinds are private to one shop. */
+const PUBLIC = { kind: { in: ["CLOSE_LAG", "ENGINE_DOWN"] } };
+
 export type StatusReport = {
   up: boolean;
   closeLagMs: { p50: number | null; p95: number | null };
@@ -76,9 +79,8 @@ export async function statusReport(db: Db): Promise<StatusReport> {
       SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY "lagMs") AS p50,
              percentile_cont(0.95) WITHIN GROUP (ORDER BY "lagMs") AS p95, count(*)::int AS count
       FROM "CloseMetric" WHERE "closedAt" > clock_timestamp() - interval '24 hours'`,
-    db.incident.count({ where: { resolvedAt: null, kind: { not: "JOB_DEAD" } } }),
-    // A failed job is private to its shop; only platform problems are public.
-    db.incident.findFirst({ where: { kind: { not: "JOB_DEAD" } }, orderBy: { startedAt: "desc" } }),
+    db.incident.count({ where: { resolvedAt: null, ...PUBLIC } }),
+    db.incident.findFirst({ where: PUBLIC, orderBy: { startedAt: "desc" } }),
   ]);
   const round = (n: number | null) => (n === null ? null : Math.round(n));
   return {
