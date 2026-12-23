@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { minifyAuction } from "../../scripts/build-theme-assets.mjs";
 
 const here = import.meta.dirname;
 const theme = join(here, "../../extensions/auction-theme");
@@ -27,7 +28,8 @@ function toHtml(block, places) {
 rmSync(join(here, "dist"), { recursive: true, force: true });
 mkdirSync(join(out, "assets"), { recursive: true });
 cpSync(join(here, "card-auctions"), out, { recursive: true });
-for (const file of ["auction.js", "auction.css"]) cpSync(join(theme, "assets", file), join(out, "assets", file));
+cpSync(join(theme, "assets", "auction.css"), join(out, "assets", "auction.css"));
+writeFileSync(join(out, "assets/auction.js"), minifyAuction());
 writeFileSync(join(out, "assets/words.json"), JSON.stringify({ bid: words.bid, error: words.error }));
 writeFileSync(join(out, "assets/bid-panel.html"), toHtml("bid-panel", {
   "{{ product.handle | escape }}": "%handle%", "{{ shop.currency }}": "%currency%", "{{ block.id }}": "1",

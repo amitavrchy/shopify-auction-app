@@ -88,6 +88,8 @@ module.exports = {
         "services/engine/**/*.ts",
         "tests/**/*.ts",
         "vitest*.config.ts",
+        "scripts/**/*.mjs",
+        "integrations/woocommerce/build.mjs",
       ],
       env: {
         node: true,

@@ -2,7 +2,8 @@
   "name": "shopify-auction-app",
   "private": true,
   "scripts": {
-    "build": "react-router build",
+    "build": "node scripts/build-theme-assets.mjs && react-router build",
+    "build:theme": "node scripts/build-theme-assets.mjs",
     "dev": "shopify app dev",
     "config:link": "shopify app config link",
     "generate": "shopify app generate",
@@ -11,7 +12,7 @@
     "start": "node --import ./scripts/keep-alive.mjs node_modules/.bin/react-router-serve ./build/server/index.js",
     "docker-start": "npm run setup && npm run start",
     "setup": "npm run db:generate && npm run db:migrate:deploy",
-    "lint": "eslint --ignore-path .gitignore --cache --cache-location ./node_modules/.cache/eslint .",
+    "lint": "eslint --ignore-path .gitignore --ignore-pattern \"extensions/auction-theme/assets/*.js\" --cache --cache-location ./node_modules/.cache/eslint .",
     "shopify": "shopify",
     "prisma": "prisma",
     "graphql-codegen": "graphql-codegen",
