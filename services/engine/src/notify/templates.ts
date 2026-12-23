@@ -8,6 +8,8 @@ export type Content = {
   lots?: Lot[];
   rows?: [string, string][];
   button?: { label: string; url: string };
+  /** Shown as written, in a fixed-width font. */
+  pre?: string;
   unsubscribeUrl?: string;
 };
 export type Brand = { shopName: string; showPoweredBy: boolean; currency: string; timezone: string };
@@ -29,17 +31,19 @@ ${lots.length ? `<tr><td><table role="presentation" width="100%" style="border-c
 <td style="${cell}"><a href="${esc(l.url)}" style="color:#1f1f1f">${esc(l.title)}</a></td>
 <td align="right" style="${cell};white-space:nowrap">${l.price === undefined ? "" : esc(money(l.price))}</td></tr>`).join("")}</table></td></tr>` : ""}
 ${rows.length ? `<tr><td><table role="presentation" width="100%" style="margin:0 0 12px">${rows.map(([k, v]) => `<tr><td style="padding:4px 0">${esc(k)}</td><td align="right" style="padding:4px 0">${esc(v)}</td></tr>`).join("")}</table></td></tr>` : ""}
+${content.pre ? `<tr><td><pre style="white-space:pre-wrap;font-size:13px">${esc(content.pre)}</pre></td></tr>` : ""}
 ${content.button ? `<tr><td style="padding:12px 0"><a href="${esc(content.button.url)}" style="display:inline-block;background:#1f1f1f;color:#fff;padding:12px 20px;border-radius:6px;text-decoration:none;font-weight:600">${esc(content.button.label)}</a></td></tr>` : ""}
 <tr><td style="padding-top:28px;font-size:13px;color:#6b6b6b">${brand.showPoweredBy ? "Auctions powered by Card Auctions" : ""}
-${content.unsubscribeUrl ? ` <a href="${esc(content.unsubscribeUrl)}" style="color:#6b6b6b">Stop outbid emails from this shop</a>` : ""}</td></tr>
+${content.unsubscribeUrl ? ` <a href="${esc(content.unsubscribeUrl)}" style="color:#6b6b6b">Stop outbid and ending-soon emails from this shop</a>` : ""}</td></tr>
 </table></td></tr></table></body></html>`;
   const text = [
     content.heading, "", ...content.lines, "",
     ...lots.map((l) => `- ${l.title}${l.price === undefined ? "" : `: ${money(l.price)}`} ${l.url}`),
     ...rows.map(([k, v]) => `${k}: ${v}`),
+    ...(content.pre ? ["", content.pre] : []),
     ...(content.button ? ["", `${content.button.label}: ${content.button.url}`] : []),
     "", brand.shopName, ...(brand.showPoweredBy ? ["Auctions powered by Card Auctions"] : []),
-    ...(content.unsubscribeUrl ? [`Stop outbid emails: ${content.unsubscribeUrl}`] : []),
+    ...(content.unsubscribeUrl ? [`Stop outbid and ending-soon emails: ${content.unsubscribeUrl}`] : []),
   ].join("\n");
   return { subject: content.subject, html, text };
 }

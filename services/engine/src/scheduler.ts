@@ -48,7 +48,11 @@ export function queueEndingSoon(db: Db, limit = 50): Promise<number> {
       LIMIT ${limit}
       FOR UPDATE OF a SKIP LOCKED`;
     for (const { id, shopId } of due) {
-      await tx.auction.update({ where: { id }, data: { endingSoonQueued: true } });
+      const lot = await tx.auction.update({ where: { id }, data: { endingSoonQueued: true } });
+      const watches = await tx.watch.findMany({ where: { auctionId: id }, select: { bidderId: true } });
+      await enqueue(tx, watches.filter((w) => w.bidderId !== lot.leaderBidderId).map(({ bidderId }) => ({
+        shopId, type: "EMAIL_ENDING_SOON" as const, payload: { auctionId: id, bidderId }, key: `${id}:${bidderId}`,
+      })));
       if (discordEnabled(await getShopContext(tx, shopId), "endingSoon")) {
         await enqueue(tx, [{ shopId, type: "DISCORD_ENDING_SOON", payload: { auctionId: id }, key: id }]);
       }

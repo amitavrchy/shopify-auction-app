@@ -1,4 +1,4 @@
-import { encrypt, expireOffers, invoiceDueSettlements, prisma, queueLapses, queueReminders } from "@card-auctions/db";
+import { clearOldRateLimits, encrypt, expireOffers, invoiceDueSettlements, prisma, queueLapses, queueReminders } from "@card-auctions/db";
 import { closeDueAuctions } from "./closer.ts";
 import { createUsdRate } from "./fx.ts";
 import { createHandlers } from "./handlers/index.ts";
@@ -65,6 +65,7 @@ const stops = [
   loop("watchdog", 10_000, async () => {
     await watchCloseLag(prisma);
     await recoverStuckJobs(prisma);
+    await clearOldRateLimits(prisma);
   }),
 ];
 

@@ -1,6 +1,6 @@
 import { currencyDigits, feeBps, formatMoney, settlementTotals, usageFee } from "@card-auctions/core";
 import {
-  decrypt, getShopContext, lapseSettlement, linkToken, markInvoiced, markPaid, settleWin,
+  customerData, decrypt, getShopContext, lapseSettlement, linkToken, markInvoiced, markPaid, settleWin,
 } from "@card-auctions/db";
 import type { Db, JobType, OutboxJob, ShopContext } from "@card-auctions/db";
 import type { UsdRate } from "../fx.ts";
@@ -171,6 +171,19 @@ export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }:
       if (draft && s.draftOrderId) await shopify.deleteDraftOrder(domain, s.draftOrderId);
       if (p.lapse) await lapseSettlement(db, s.id);
     }),
+    /**
+     * From the orders/paid webhook. A shopper can write any note on an order, so the order
+     * only counts when it is the one Shopify made from this settlement's draft order.
+     */
+    ORDER_PAID: withSettlement(async (ctx, s, p) => {
+      const draft = s.draftOrderId ? await shopify.draftOrderStatus(ctx.shop.domain, s.draftOrderId) : null;
+      if (draft && !draft.orderId) throw new Error("Shopify has not linked the order to its draft yet");
+      if (draft?.orderId !== p.orderId) {
+        console.warn(`Order ${p.orderId} names settlement ${s.id} but does not belong to it`);
+        return;
+      }
+      await markPaid(db, { settlementId: s.id, shopId: s.shopId, orderId: String(p.orderId) });
+    }),
     USAGE_RECORD: withSettlement(async (ctx, s) => {
       const { shop, platform } = ctx;
       if (s.usageRecordId || !shop.usageLineItemId) return;
@@ -205,6 +218,17 @@ export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }:
         subject: `You've been outbid on ${a.title}`, heading: "You've been outbid",
         lines: [`The auction ends ${formatTime(a.endsAt, ctx.shop.timezone)}.`],
         lots: [asLot(ctx, a, a.currentPrice)], button: { label: "Bid again", url: lotUrl(ctx, a.productHandle) },
+        unsubscribeUrl: pageUrl(ctx, `/unsubscribe?b=${bidderId}&t=${linkToken("unsubscribe", bidderId)}`),
+      });
+    }),
+    EMAIL_ENDING_SOON: withAuction(async (ctx, a, p) => {
+      const bidderId = String(p.bidderId);
+      const bidder = await db.bidder.findUnique({ where: { id: bidderId } });
+      if (!bidder?.outbidEmails || a.status !== "LIVE" || a.leaderBidderId === bidderId) return;
+      await mailBidder(ctx, bidderId, {
+        subject: `Ending soon: ${a.title}`, heading: "A lot you watch is ending soon",
+        lines: [`The auction ends ${formatTime(a.endsAt, ctx.shop.timezone)}.`],
+        lots: [asLot(ctx, a, a.currentPrice)], button: { label: "See the lot", url: lotUrl(ctx, a.productHandle) },
         unsubscribeUrl: pageUrl(ctx, `/unsubscribe?b=${bidderId}&t=${linkToken("unsubscribe", bidderId)}`),
       });
     }),
@@ -312,8 +336,23 @@ export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }:
       if (!incident) return;
       const heading = {
         CLOSE_LAG: "Some of your auctions closed late", PAID_AFTER_LAPSE: "A late payment needs your decision",
+        ORDER_CANCELLED: "An auction order was cancelled",
       }[incident.kind] ?? "Something needs your attention";
       await mailMerchant(await getShopContext(db, job.shopId), { subject: heading, heading, lines: [incident.detail] });
+    },
+
+    EMAIL_MERCHANT_DATA_REQUEST: async (job) => {
+      const ctx = await getShopContext(db, job.shopId);
+      const customerId = String(payloadOf(job).customerId);
+      const found = await customerData(db, job.shopId, customerId);
+      await mailMerchant(ctx, {
+        subject: "A customer asked for their data", heading: "Customer data request",
+        lines: [
+          `Customer ${customerId.split("/").pop()} asked for the data your store holds about them.`,
+          found ? "This is everything Card Auctions has. Pass it on to the customer." : "Card Auctions has no data about this customer.",
+        ],
+        ...(found ? { pre: JSON.stringify(found, null, 2) } : {}),
+      });
     },
 
     DISCORD_LIVE: discord(0x2e7d5b, (t) => t, (ctx, a) =>

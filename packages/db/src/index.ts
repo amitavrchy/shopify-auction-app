@@ -11,5 +11,8 @@ export * from "./repositories/auctions.ts";
 export * from "./repositories/publicState.ts";
 export * from "./repositories/events.ts";
 export * from "./repositories/incrementTables.ts";
+export * from "./rateLimit.ts";
+export * from "./lifecycle.ts";
+export * from "./privacy.ts";
 export * from "./secrets.ts";
 export * from "./settlements.ts";

@@ -184,11 +184,32 @@ model Auction {
   details            LotDetails?
   settlementItems    SettlementItem[]
   offers             SecondChanceOffer[]
+  watches            Watch[]
 
   @@index([status, endsAt])
   @@index([status, startsAt])
   @@index([shopId, status])
   @@index([shopId, productHandle])
+}
+
+// A bidder's watchlist: one "ending soon" email per lot.
+model Watch {
+  bidderId  String
+  auctionId String
+  bidder    Bidder   @relation(fields: [bidderId], references: [id], onDelete: Cascade)
+  auction   Auction  @relation(fields: [auctionId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([bidderId, auctionId])
+  @@index([auctionId])
+}
+
+model RateLimit {
+  key     String   @id
+  count   Int
+  resetAt DateTime @db.Timestamptz(3)
+
+  @@index([resetAt])
 }
 
 model LotDetails {
@@ -219,6 +240,7 @@ model Bidder {
   settlements       Settlement[]
   strikes           Strike[]
   offers            SecondChanceOffer[]
+  watches           Watch[]
 
   @@unique([shopId, customerId])
 }
