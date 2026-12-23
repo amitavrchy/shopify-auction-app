@@ -1,29 +1,35 @@
-import { checkLive } from "./auction.ts";
+import { checkLive, hidesBids } from "./auction.ts";
 import type { Accepted, AuctionEvent, AuctionState, BidRow, Rejected } from "./auction.ts";
+import { applyHiddenBid, takeFalling } from "./formats.ts";
 import { DEFAULT_INCREMENTS, increment } from "./increments.ts";
 import type { IncrementTable } from "./increments.ts";
 import { assertMinor } from "./money.ts";
 import type { Minor } from "./money.ts";
 
 export function minNextBid(
-  state: Pick<AuctionState, "bidCount" | "startPrice" | "currentPrice">,
+  state: Pick<AuctionState, "format" | "bidCount" | "startPrice" | "currentPrice">,
   table: IncrementTable = DEFAULT_INCREMENTS,
 ): Minor {
+  if (hidesBids(state.format)) return state.startPrice;
   return state.bidCount === 0
     ? state.startPrice
     : state.currentPrice + increment(state.currentPrice, table);
 }
 
-/** Proxy bidding with reserve and soft close. BUILD_SPEC 9.2. */
+/** ENGLISH: proxy bidding with reserve and soft close (BUILD_SPEC 9.2). Other formats: formats.ts. */
 export function applyBid<S extends AuctionState>(
   state: S,
-  bid: { bidderId: string; maxAmount: Minor },
+  /** `ownMax`: what this bidder already bid; only SEALED and OFFER need it. */
+  bid: { bidderId: string; maxAmount: Minor; ownMax?: Minor | null },
   table: IncrementTable,
   now: number,
 ): Accepted<S> | Rejected {
   assertMinor(bid.maxAmount, "maxAmount");
   const invalid = checkLive(state, now);
   if (invalid) return { ok: false, error: invalid };
+
+  if (state.format === "FALLING") return takeFalling(state, bid, now);
+  if (hidesBids(state.format)) return applyHiddenBid(state, { ...bid, ownMax: bid.ownMax ?? null });
 
   const max = bid.maxAmount;
   const hasLeader = state.leaderBidderId !== null && state.leaderMaxBid !== null;

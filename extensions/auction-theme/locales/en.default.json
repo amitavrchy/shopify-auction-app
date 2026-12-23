@@ -33,7 +33,20 @@
     "history": "Bid history",
     "extended": "A late bid moved the end time.",
     "no_js": "Turn on JavaScript to bid.",
-    "preview": "The bid panel shows here on products that are in an auction."
+    "preview": "The bid panel shows here on products that are in an auction.",
+    "price_now": "Price now",
+    "sealed_from": "Sealed bids from",
+    "offers_from": "Offers from",
+    "your_offer": "Your offer",
+    "your_sealed": "Your sealed bid",
+    "send_offer": "Send offer",
+    "offer_explain": "The shop accepts or declines it. If it is accepted, you buy at this price.",
+    "sealed_explain": "Nobody sees your bid. The highest bid wins and pays its own amount.",
+    "falling_explain": "The price drops in steps. The first to buy gets it.",
+    "falling_lowest": "The price will not drop any further.",
+    "offers_count": "Offers: [count]",
+    "offer_in": "The shop has your offer of [amount].",
+    "sealed_in": "Your sealed bid of [amount] is in."
   },
   "error": {
     "AMOUNT": "Enter an amount such as 25.00.",

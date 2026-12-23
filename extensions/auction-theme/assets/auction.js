@@ -51,11 +51,22 @@
   var until = function (lot) { return Date.parse(lot.status === "SCHEDULED" ? lot.startsAt : lot.endsAt) - now(); };
   var isOpen = function (lot) { return lot.status === "SCHEDULED" || lot.status === "LIVE"; };
 
+  /* The same words as the auction pages use. */
+  var priceWord = function (lot) {
+    if (lot.status === "ENDED") return T.final;
+    return { SEALED: T.sealed_from, OFFER: T.offers_from, FALLING: T.price_now }[lot.format] || (lot.bidCount ? T.current : T.starting);
+  };
+
   function receive(lot) {
     var old = lots.get(lot.id);
     if (old && old.version > lot.version) return;
     clock = Date.parse(lot.serverTime) - Date.now();
     lots.set(lot.id, lot);
+    if (lot.nextDropAt && lot.status === "LIVE" && !(old && old.nextDropAt === lot.nextDropAt)) {
+      // Spread out a little, so not every viewer asks at the same moment.
+      setTimeout(function () { if (!document.hidden) load("/lots?ids=" + lot.id).catch(function () {}); },
+        Math.min(Date.parse(lot.nextDropAt) - now() + 200 + Math.random() * 1300, 2147483647));
+    }
     (listeners.get(lot.id) || []).forEach(function (run) { run(lot, old); });
   }
   function watch(id, run) {
@@ -145,16 +156,24 @@
       lot = next;
       var live = lot.status === "LIVE", over = !isOpen(lot);
       var sold = lot.outcome === "SOLD" || lot.outcome === "BOUGHT_NOW";
+      var falling = lot.format === "FALLING", offer = lot.format === "OFFER", secret = offer || lot.format === "SEALED";
       panel.hidden = false;
-      set("price-label", sold ? T.final : over ? T.ended_price : lot.bidCount ? T.current : T.starting);
+      set("price-label", sold ? T.final : over ? T.ended_price : priceWord(lot));
+      if (secret) {
+        set("max-label", (offer ? T.your_offer : T.your_sealed) + " (" + config.currency + ")");
+        set("place", offer ? T.send_offer : T.place);
+        set("explain", offer ? T.offer_explain : T.sealed_explain);
+      }
+      p("amount").hidden = falling;
+      set("facts", falling && live ? (lot.nextDropAt ? T.falling_explain : T.falling_lowest) : "");
       set("price", money(lot.currentPrice));
       set("time-label", over ? (lot.status === "CANCELLED" ? T.cancelled : sold ? T.ended : T.not_sold) : live ? T.ends : T.opens);
       if (over) set("time", "");
-      set("bids", lot.bidCount === 1 ? T.bids_one : fill(T.bids_other, { count: lot.bidCount }));
+      set("bids", falling ? "" : fill(offer ? T.offers_count : lot.bidCount === 1 ? T.bids_one : T.bids_other, { count: lot.bidCount }));
       set("reserve", live && lot.reserveSet ? (lot.reserveMet ? T.reserve_met : T.reserve_not_met) : "");
       set("min", fill(T.min, { amount: money(lot.minNextBid) }));
-      if (!buyArmed && lot.buyNowPrice) set("buy", fill(T.buy_now, { amount: money(lot.buyNowPrice) }));
-      show("buy", live && !!lot.buyNowPrice);
+      if (!buyArmed && buyPrice()) set("buy", fill(T.buy_now, { amount: money(buyPrice()) }));
+      show("buy", live && !!buyPrice());
       show("form", live && config.customer);
       show("login", live && !config.customer);
       show("watch-row", !over && config.customer);
@@ -168,10 +187,13 @@
       if (!old || old.bidCount !== lot.bidCount || old.status !== lot.status) refresh();
     }
 
+    function buyPrice() { return lot.format === "FALLING" ? lot.currentPrice : lot.buyNowPrice; }
+
     function drawYou() {
       if (!you || !lot) return;
       var text = "", tone = "good";
       if (!isOpen(lot)) text = you.won ? T.won : "";
+      else if (you.maxAmount !== null && (lot.format === "SEALED" || lot.format === "OFFER")) text = fill(lot.format === "OFFER" ? T.offer_in : T.sealed_in, { amount: money(you.maxAmount) });
       else if (you.maxAmount !== null && you.leading) text = fill(T.leading, { amount: money(you.maxAmount) });
       else if (you.maxAmount !== null) { text = fill(T.outbid, { amount: money(you.maxAmount) }); tone = "bad"; }
       else if (you.blocked) { text = T.BLOCKED; tone = "bad"; }
@@ -227,7 +249,7 @@
         if (result.error === "TERMS_REQUIRED") { you = Object.assign({}, you, { termsAccepted: false, termsText: result.termsText }); drawYou(); }
         if (!result.ok) fail(result);
         else {
-          you = Object.assign({}, you, { leading: result.you.leading, maxAmount: result.you.maxAmount, won: path === "buy-now" });
+          you = Object.assign({}, you, { leading: result.you.leading, maxAmount: result.you.maxAmount, won: result.state.status === "ENDED" && result.you.leading });
         }
         if (result.state) receive(result.state);
         drawYou();
@@ -246,15 +268,18 @@
       if (amount === null) { fail({ error: "AMOUNT" }); p("max").focus(); return; }
       if (await send("bid", { maxAmount: amount }, p("place"))) p("max").value = "";
     });
+    var agreed; // the price on the button when it was first pressed
     p("buy").addEventListener("click", async function () {
       if (!buyArmed) {
         buyArmed = true;
-        set("buy", fill(T.buy_confirm, { amount: money(lot.buyNowPrice) }));
-        setTimeout(function () { buyArmed = false; if (lot.buyNowPrice) set("buy", fill(T.buy_now, { amount: money(lot.buyNowPrice) })); }, 6000);
+        agreed = buyPrice();
+        set("buy", fill(T.buy_confirm, { amount: money(agreed) }));
+        setTimeout(function () { buyArmed = false; if (buyPrice()) set("buy", fill(T.buy_now, { amount: money(buyPrice()) })); }, 6000);
         return;
       }
       buyArmed = false;
-      await send("buy-now", {}, p("buy"));
+      if (lot.format === "FALLING") await send("bid", { maxAmount: agreed }, p("buy"));
+      else await send("buy-now", {}, p("buy"));
     });
     p("watch").addEventListener("click", async function () {
       var result = await post("watch", { auctionId: lot.id, on: !(you && you.watching) }).catch(function () { return {}; });
@@ -281,7 +306,7 @@
     function draw() {
       var lot = lots.get(id), price = part(card, "price"), time = part(card, "time");
       if (!lot) return;
-      if (price) write(price, lot.status === "ENDED" && lot.outcome !== "SOLD" && lot.outcome !== "BOUGHT_NOW" ? T.not_sold : (lot.status === "ENDED" ? T.final : lot.bidCount ? T.current : T.starting) + " " + money(lot.currentPrice));
+      if (price) write(price, lot.status === "ENDED" && lot.outcome !== "SOLD" && lot.outcome !== "BOUGHT_NOW" ? T.not_sold : priceWord(lot) + " " + money(lot.currentPrice));
       if (time) write(time, isOpen(lot) ? (until(lot) > 0 ? (lot.status === "LIVE" ? T.ends : T.opens) + " " + left(until(lot)) : T.closing) : T.ended);
     }
     ticks.push(draw);
@@ -336,7 +361,7 @@
           link.after(badge);
           var draw = function () {
             var l = lots.get(id);
-            write(badge, !isOpen(l) ? T.ended : (l.bidCount ? T.current : T.starting) + " " + money(l.currentPrice) + " \u00b7 " +
+            write(badge, !isOpen(l) ? T.ended : priceWord(l) + " " + money(l.currentPrice) + " \u00b7 " +
               (until(l) > 0 ? (l.status === "LIVE" ? T.ends : T.opens) + " " + left(until(l)) : T.closing));
           };
           ticks.push(draw);

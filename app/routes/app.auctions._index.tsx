@@ -1,9 +1,11 @@
 import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
+import { priceNow } from "@card-auctions/core";
 import { prisma } from "@card-auctions/db";
 import { money, Status, when } from "../components/ui";
 import { brand, requireAdmin } from "../lib/admin.server";
+import { FORMATS } from "../lib/auctionForm";
 
 const FILTERS = {
   all: ["All", {}],
@@ -28,12 +30,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     orderBy: filter === "live" || filter === "scheduled" ? { endsAt: "asc" } : { createdAt: "desc" },
     skip: (page - 1) * PAGE, take: PAGE + 1,
     select: {
+      format: true, startPrice: true, reservePrice: true, dropAmount: true, dropEverySec: true,
       id: true, title: true, status: true, outcome: true, currentPrice: true, bidCount: true,
       startsAt: true, endsAt: true, isTest: true, event: { select: { title: true } },
     },
   });
   return {
-    brand: brand(ctx), filter, page, more: rows.length > PAGE, rows: rows.slice(0, PAGE),
+    brand: brand(ctx), filter, page, more: rows.length > PAGE, rows: rows.slice(0, PAGE).map((a) => ({ ...a, currentPrice: priceNow(a) })),
     filters: Object.entries(FILTERS).map(([key, [label]]) => ({ key, label })),
   };
 };
@@ -69,6 +72,7 @@ export default function Auctions() {
                 <s-table-row key={a.id}>
                   <s-table-cell>
                     <s-link href={`/app/auctions/${a.id}`}>{a.title}</s-link>
+                    {a.format === "ENGLISH" ? null : <> <s-badge>{FORMATS[a.format].label}</s-badge></>}
                     {a.isTest ? <> <s-badge>Test</s-badge></> : null}
                     {a.event ? <s-text color="subdued"> {a.event.title}</s-text> : null}
                   </s-table-cell>

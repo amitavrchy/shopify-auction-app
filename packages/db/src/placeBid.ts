@@ -1,6 +1,7 @@
-import { applyBid } from "@card-auctions/core";
+import { applyBid, hidesBids } from "@card-auctions/core";
 import type { BidError } from "@card-auctions/core";
-import { enqueueOutbidEmail } from "./outbox.ts";
+import { finishAuction } from "./closing.ts";
+import { enqueue, enqueueOutbidEmail } from "./outbox.ts";
 import { checkEligibility } from "./repositories/bidders.ts";
 import type { EligibilityError } from "./repositories/bidders.ts";
 import { getIncrementTable, getShopContext } from "./repositories/shops.ts";
@@ -47,8 +48,9 @@ export function placeBid(db: Db, input: PlaceBidInput): Promise<BidSuccess | Bid
     const saved = await tx.bid.findUnique({
       where: { auctionId_idempotencyKey: { auctionId: auction.id, idempotencyKey } },
     });
+    const hidden = hidesBids(auction.format);
     if (saved) {
-      const leading = auction.leaderBidderId === bidder.id;
+      const leading = !hidden && auction.leaderBidderId === bidder.id;
       return { ok: true, auction, replayed: true, you: { leading, maxAmount: saved.maxAmount } };
     }
 
@@ -57,8 +59,12 @@ export function placeBid(db: Db, input: PlaceBidInput): Promise<BidSuccess | Bid
     if (refused) return { ok: false, error: { code: refused }, auction };
 
     const table = await getIncrementTable(tx, input.shopId, auction.incrementTableId);
+    const own = hidden ? await tx.bid.aggregate({
+      where: { auctionId: auction.id, bidderId: bidder.id, retractedAt: null }, _max: { maxAmount: true },
+    }) : null;
     const result = applyBid(
-      toState(auction), { bidderId: bidder.id, maxAmount: input.maxAmount }, table, now.getTime(),
+      toState(auction), { bidderId: bidder.id, maxAmount: input.maxAmount, ownMax: own?._max.maxAmount ?? null },
+      table, now.getTime(),
     );
     if (!result.ok) return { ok: false, error: result.error, auction };
 
@@ -67,13 +73,24 @@ export function placeBid(db: Db, input: PlaceBidInput): Promise<BidSuccess | Bid
         ...row,
         auctionId: auction.id,
         createdAt: now,
-        idempotencyKey: row.kind === "MANUAL" ? idempotencyKey : null,
+        idempotencyKey: row.kind === "AUTO" ? null : idempotencyKey,
       })),
     });
     const updated = await tx.auction.update({
       where: { id: auction.id },
       data: stateColumns(result.newState),
     });
+    if (result.sale) {
+      const sold = await finishAuction(tx, updated, result.sale, now);
+      return { ok: true, auction: sold, replayed: false, you: { leading: true, maxAmount: result.sale.hammerPrice } };
+    }
+    if (auction.format === "OFFER") {
+      // At most one email per hour, lot and bidder, however often they raise their offer.
+      await enqueue(tx, [{
+        shopId: input.shopId, type: "EMAIL_MERCHANT_OFFER", payload: { auctionId: auction.id, bidderId: bidder.id },
+        key: `${auction.id}:${bidder.id}:${Math.floor(now.getTime() / 3_600_000)}`,
+      }]);
+    }
     for (const event of result.events) {
       // A challenger who loses at once is told in the response, not by email.
       if (event.type === "OUTBID" && event.bidderId !== bidder.id) {
@@ -84,7 +101,8 @@ export function placeBid(db: Db, input: PlaceBidInput): Promise<BidSuccess | Bid
       }
     }
     await notifyAuction(tx, updated);
-    const leading = updated.leaderBidderId === bidder.id;
+    // Nobody is told whether a hidden bid is ahead.
+    const leading = !hidden && updated.leaderBidderId === bidder.id;
     return { ok: true, auction: updated, replayed: false, you: { leading, maxAmount: input.maxAmount } };
   });
 }

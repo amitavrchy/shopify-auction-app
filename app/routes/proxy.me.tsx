@@ -1,6 +1,7 @@
 import type { LoaderFunctionArgs } from "react-router";
+import { hidesBids, priceNow } from "@card-auctions/core";
 import { linkToken, prisma } from "@card-auctions/db";
-import { button, esc, formatter, link, page } from "../lib/pages.server";
+import { button, esc, formatter, link, page, priceLabel } from "../lib/pages.server";
 import { requireShopper } from "../lib/shopper.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -32,8 +33,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   ]);
   const rows = (items: string[]) => `<ul class="ca-rows">${items.join("")}</ul>`;
   const lot = (l: { title: string; productHandle: string }) => `<a href="/products/${esc(l.productHandle)}" class="ca-link">${esc(l.title)}</a>`;
-  const leading = active.filter((a) => a.leaderBidderId === bidderId);
-  const outbid = active.filter((a) => a.leaderBidderId !== bidderId);
+  const hidden = active.filter((a) => hidesBids(a.format));
+  const open = active.filter((a) => !hidesBids(a.format));
+  const leading = open.filter((a) => a.leaderBidderId === bidderId);
+  const outbid = open.filter((a) => a.leaderBidderId !== bidderId);
+  const hiddenRow = (a: (typeof active)[number]) => `<li data-ca-lot="${a.id}"><div>${lot(a)}<br>${a.format === "OFFER" ? "Your offer" : "Your sealed bid"} ${
+    esc(money(a.bids[0].maxAmount))}<br><span class="ca-num" data-ca="time">Ends ${esc(when(a.endsAt))}</span></div>${link("Change", `/products/${a.productHandle}`)}</li>`;
   const bidRow = (a: (typeof active)[number]) => `<li data-ca-lot="${a.id}"><div>${lot(a)}<br><span class="ca-num" data-ca="price">Current bid ${
     esc(money(a.currentPrice))}</span>, your max ${esc(money(a.bids[0].maxAmount))}<br><span class="ca-num" data-ca="time">Ends ${esc(when(a.endsAt))}</span></div>${
     link(a.leaderBidderId === bidderId ? "View" : "Bid again", `/products/${a.productHandle}`)}</li>`;
@@ -59,9 +64,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       esc(when(o.expiresAt))}</div>${link("See offer", `/apps/auction/offer/${linkToken("offer", o.id)}`)}</li>`))}` : "",
     toPay.length ? `<h2>To pay</h2>${rows(toPay.map(invoiceRow))}` : "",
     outbid.length ? `<h2>Outbid</h2>${rows(outbid.map(bidRow))}` : "",
+    hidden.length ? `<h2>Sealed bids and offers</h2>${rows(hidden.map(hiddenRow))}` : "",
     leading.length ? `<h2>Leading</h2>${rows(leading.map(bidRow))}` : "",
     watched.length ? `<h2>Watching</h2>${rows(watched.map((a) => `<li data-ca-lot="${a.id}"><div>${lot(a)}<br><span class="ca-num" data-ca="price">${
-      esc(money(a.currentPrice))}</span><br><span class="ca-num" data-ca="time">${a.status === "LIVE" ? "Ends" : "Opens"} ${
+      priceLabel(a)} ${esc(money(priceNow(a)))}</span><br><span class="ca-num" data-ca="time">${a.status === "LIVE" ? "Ends" : "Opens"} ${
       esc(when(a.status === "LIVE" ? a.endsAt : a.startsAt))}</span></div>${
       button("Stop watching", "/apps/auction/watch", { body: { auctionId: a.id, on: false }, reload: true })}</li>`))}` : "",
     past.length ? `<h2>Past wins</h2>${rows(past.map(invoiceRow))}` : "",

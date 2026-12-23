@@ -1,4 +1,5 @@
-# Unlinked local scaffold. Link only to the user's approved Shopify app.
+# Not linked to a Shopify app yet: `npm run config:link` fills in client_id.
+# Replace https://example.com with the app's address before the first deploy.
 client_id = ""
 name = "Card Auctions"
 application_url = "https://example.com"
@@ -6,10 +7,11 @@ embedded = true
 
 [build]
 automatically_update_urls_on_dev = true
+include_config_on_deploy = true
 
 [access_scopes]
-# Phase 1 only. Expand to the specification's required scopes as features land.
-scopes = "read_products"
+# The two publication scopes put imported products in the Online Store once they are guarded.
+scopes = "read_products,write_products,write_draft_orders,read_orders,read_customers,write_validations,read_publications,write_publications"
 
 [auth]
 redirect_urls = ["https://example.com/auth/callback"]
@@ -24,3 +26,80 @@ api_version = "2026-10"
   [[webhooks.subscriptions]]
   topics = ["app/scopes_update"]
   uri = "/webhooks/app/scopes_update"
+
+  [[webhooks.subscriptions]]
+  topics = ["orders/paid"]
+  uri = "/webhooks/orders/paid"
+
+  [[webhooks.subscriptions]]
+  topics = ["orders/cancelled"]
+  uri = "/webhooks/orders/cancelled"
+
+  [[webhooks.subscriptions]]
+  topics = ["products/delete"]
+  uri = "/webhooks/products/delete"
+
+  [[webhooks.subscriptions]]
+  topics = ["app_subscriptions/update"]
+  uri = "/webhooks/app_subscriptions/update"
+
+  [[webhooks.subscriptions]]
+  compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
+  uri = "/webhooks/compliance"
+
+[app_proxy]
+url = "https://example.com/proxy"
+prefix = "apps"
+subpath = "auction"
+
+[network_access]
+# External servers the storefront blocks talk to: the engine (ENGINE_PUBLIC_URL).
+allowed_sources = ["https://engine.example.com"]
+
+[product.metafields.app.auction_state]
+type = "json"
+name = "Auction state"
+access.admin = "merchant_read"
+access.storefront = "public_read"
+
+[product.metafields.app.grader]
+type = "single_line_text_field"
+name = "Grader"
+access.admin = "merchant_read"
+access.storefront = "public_read"
+
+[product.metafields.app.grade]
+type = "single_line_text_field"
+name = "Grade"
+access.admin = "merchant_read"
+access.storefront = "public_read"
+
+[product.metafields.app.cert_number]
+type = "single_line_text_field"
+name = "Cert number"
+access.admin = "merchant_read"
+access.storefront = "public_read"
+
+[product.metafields.app.condition]
+type = "single_line_text_field"
+name = "Condition"
+access.admin = "merchant_read"
+access.storefront = "public_read"
+
+[product.metafields.app.year]
+type = "single_line_text_field"
+name = "Year"
+access.admin = "merchant_read"
+access.storefront = "public_read"
+
+[product.metafields.app.set_name]
+type = "single_line_text_field"
+name = "Set name"
+access.admin = "merchant_read"
+access.storefront = "public_read"
+
+[product.metafields.app.card_number]
+type = "single_line_text_field"
+name = "Card number"
+access.admin = "merchant_read"
+access.storefront = "public_read"

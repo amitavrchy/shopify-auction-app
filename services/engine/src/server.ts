@@ -1,5 +1,6 @@
 import Fastify from "fastify";
 import type { FastifyReply } from "fastify";
+import { hidesBids } from "@card-auctions/core";
 import type { Db } from "@card-auctions/db";
 import { LotReader } from "./lots.ts";
 import type { SseHub } from "./sse.ts";
@@ -53,7 +54,7 @@ export function buildServer(deps: {
   app.get<{ Params: { shop: string; id: string } }>("/public/:shop/lots/:id", async (request, reply) => {
     const [lot] = await reader.byIds(request.params.shop, [request.params.id]);
     if (!lot) return reply.code(404).send({ error: "NOT_FOUND" });
-    const bids = await db.bid.findMany({
+    const bids = hidesBids(lot.format) ? [] : await db.bid.findMany({
       where: { auctionId: lot.id, retractedAt: null },
       orderBy: [{ createdAt: "desc" }, { visiblePrice: "desc" }, { id: "desc" }], take: 10,
       select: { visiblePrice: true, createdAt: true, bidder: { select: { handle: true } } },

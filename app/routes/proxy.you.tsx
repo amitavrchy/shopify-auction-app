@@ -1,4 +1,5 @@
 import type { LoaderFunctionArgs } from "react-router";
+import { hidesBids } from "@card-auctions/core";
 import { prisma } from "@card-auctions/db";
 import { json, requireShopper } from "../lib/shopper.server";
 
@@ -7,7 +8,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { ctx, shop, customerId, bidder } = await requireShopper(request);
   const id = new URL(request.url).searchParams.get("id") ?? "";
   const lot = await prisma.auction.findFirst({
-    where: { id, shopId: shop.id, status: { not: "DRAFT" } }, select: { leaderBidderId: true, winnerBidderId: true, status: true },
+    where: { id, shopId: shop.id, status: { not: "DRAFT" } }, select: { format: true, leaderBidderId: true, winnerBidderId: true, status: true },
   });
   if (!lot) return json({ ok: false, error: "NOT_FOUND" }, 404);
   const [mine, watching] = bidder ? await Promise.all([
@@ -19,7 +20,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const accepted = !!bidder?.termsAcceptedAt;
   return json({
     ok: true, loggedIn: !!customerId, termsAccepted: accepted, blocked: bidder?.status === "BLOCKED",
-    leading: !!bidder && lot.leaderBidderId === bidder.id, won: !!bidder && lot.winnerBidderId === bidder.id,
+    leading: !!bidder && !hidesBids(lot.format) && lot.leaderBidderId === bidder.id, won: !!bidder && lot.winnerBidderId === bidder.id,
     maxAmount: mine?.maxAmount ?? null, watching: watching > 0,
     ...(accepted ? {} : { termsText: ctx.settings.termsText }),
   });

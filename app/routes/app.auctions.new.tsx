@@ -7,7 +7,7 @@ import { AuctionForm } from "../components/AuctionForm";
 import type { AuctionFormValues } from "../components/AuctionForm";
 import { act, brand, failed, requireAdmin } from "../lib/admin.server";
 import type { ActionResult } from "../lib/admin.server";
-import { readAuctionForm } from "../lib/auctionForm";
+import { readAuctionForm, readFormat } from "../lib/auctionForm";
 import { loadVariant } from "../lib/products.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -16,15 +16,18 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const now = (await dbNow(prisma)).getTime();
   const starts = toZoned(now, shop.timezone);
   const ends = toZoned(now + 7 * 86_400_000, shop.timezone);
+  const params = new URL(request.url).searchParams;
+  const canFormats = ctx.can("FORMATS");
   const values: AuctionFormValues = {
+    format: canFormats ? readFormat(params.get("format")) : "ENGLISH", dropAmount: "", dropEveryMin: "60",
     startsDate: starts.date, startsTime: starts.time, endsDate: ends.date, endsTime: ends.time,
     startPrice: "", reservePrice: "", buyNowPrice: "", buyNowUntilReserve: false,
     softCloseWindowSec: settings.softCloseWindowSec, softCloseExtendSec: settings.softCloseExtendSec,
     maxExtensions: settings.defaultMaxExtensions, incrementTableId: settings.defaultIncrementTableId,
-    requiresApproval: false, isTest: new URL(request.url).searchParams.has("test"), details: {},
+    requiresApproval: false, isTest: params.has("test"), details: {},
   };
   const tables = await prisma.incrementTable.findMany({ where: { shopId: shop.id }, select: { id: true, name: true } });
-  return { brand: brand(ctx), values, tables };
+  return { brand: brand(ctx), values, tables, canFormats };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -41,11 +44,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 };
 
 export default function NewAuction() {
-  const { brand, values, tables } = useLoaderData<typeof loader>();
+  const { brand, values, tables, canFormats } = useLoaderData<typeof loader>();
   return (
     <s-page heading="New auction">
       <s-link slot="breadcrumb-actions" href="/app/auctions">Auctions</s-link>
-      <AuctionForm values={values} tables={tables} brand={brand} result={useActionData<ActionResult>()} />
+      <AuctionForm key={values.format} canFormats={canFormats} values={values} tables={tables} brand={brand} result={useActionData<ActionResult>()} />
     </s-page>
   );
 }

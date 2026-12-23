@@ -1,12 +1,13 @@
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { data, redirect, useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
-import { fromZoned, toZoned } from "@card-auctions/core";
+import { fromZoned, hidesBids, priceNow, toZoned } from "@card-auctions/core";
 import {
-  cancelAuction, changeBidder, extendAuction, inTransaction, prisma, relistAuction, retractBid, RuleError, scheduleAuction,
+  acceptOffer, cancelAuction, changeBidder, extendAuction, inTransaction, prisma, relistAuction, retractBid, RuleError, scheduleAuction,
 } from "@card-auctions/db";
 import { ActionForm, money, Status, when } from "../components/ui";
 import { act, brand, requireAdmin } from "../lib/admin.server";
+import { FORMATS } from "../lib/auctionForm";
 
 export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const { ctx, shop } = await requireAdmin(request);
@@ -24,7 +25,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   if (!a) throw data("Auction not found", { status: 404 });
   const { bids, ...auction } = a;
   return {
-    brand: brand(ctx), auction, productNumber: a.productId.split("/").pop(), endParts: toZoned(a.endsAt.getTime(), shop.timezone),
+    brand: brand(ctx), auction: { ...auction, currentPrice: priceNow(a) }, productNumber: a.productId.split("/").pop(), endParts: toZoned(a.endsAt.getTime(), shop.timezone),
     bids: bids.map((b) => ({
       id: b.id, kind: b.kind, visiblePrice: b.visiblePrice, maxAmount: b.maxAmount, createdAt: b.createdAt,
       retractedAt: b.retractedAt, retractReason: b.retractReason, bidder: b.bidder,
@@ -60,6 +61,9 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
       case "retract":
         await retractBid(prisma, shop.id, text("bidId"), text("reason"));
         return "Bid retracted";
+      case "accept":
+        await acceptOffer(prisma, shop.id, text("bidId"));
+        return "Offer accepted";
       case "block":
         await changeBidder(prisma, shop.id, text("bidderId"), { status: "BLOCKED" });
         return "Bidder blocked";
@@ -78,14 +82,20 @@ export default function AuctionPage() {
   const open = a.status === "LIVE" || a.status === "SCHEDULED";
   const editable = a.status === "DRAFT" || a.status === "SCHEDULED";
   const relistable = (a.status === "ENDED" || a.status === "CANCELLED") && a.outcome !== "SOLD" && a.outcome !== "BOUGHT_NOW";
+  const hidden = hidesBids(a.format);
+  const offers = a.format === "OFFER";
+  const falling = a.format === "FALLING";
+  const minutes = (a.dropEverySec ?? 0) / 60;
   const facts: [string, string][] = [
-    [a.status === "ENDED" ? "Final price" : "Current price", money(a.hammerPrice ?? a.currentPrice, brand)],
-    ["Bids", String(a.bidCount)],
+    ["Kind", FORMATS[a.format].label],
+    ...(hidden && a.hammerPrice === null ? [] : [[a.status === "ENDED" ? "Final price" : "Current price", money(a.hammerPrice ?? a.currentPrice, brand)] as [string, string]]),
+    [offers ? "Offers" : "Bids", String(a.bidCount)],
     ["Starts", when(a.startsAt, brand)],
     ["Ends", when(a.endsAt, brand) + (a.extensionCount ? ` (extended ${a.extensionCount} times)` : "")],
-    ["Starting bid", money(a.startPrice, brand)],
-    ["Reserve", a.reservePrice === null ? "None" : money(a.reservePrice, brand)],
-    ["Buy it now", a.buyNowPrice === null ? "None" : money(a.buyNowPrice, brand)],
+    [offers ? "Lowest offer allowed" : falling ? "Starting price" : "Starting bid", money(a.startPrice, brand)],
+    ...(falling ? [["Drops", `${money(a.dropAmount, brand)} every ${minutes} min`] as [string, string]] : []),
+    [offers ? "Accept automatically from" : falling ? "Lowest price" : "Reserve", a.reservePrice === null ? "None" : money(a.reservePrice, brand)],
+    ...(falling || a.format === "SEALED" ? [] : [["Buy it now", a.buyNowPrice === null ? "None" : money(a.buyNowPrice, brand)] as [string, string]]),
   ];
   return (
     <s-page heading={a.title}>
@@ -93,13 +103,13 @@ export default function AuctionPage() {
       {editable ? <s-button slot="secondary-actions" href={`/app/auctions/${a.id}/edit`}>Edit</s-button> : null}
       <s-button slot="secondary-actions" href={`shopify://admin/products/${productNumber}`}>View product</s-button>
 
-      <s-section heading="Bids">
+      <s-section heading={offers ? "Offers" : "Bids"}>
         {bids.length ? (
           <s-table>
             <s-table-header-row>
               <s-table-header listSlot="primary">Bidder</s-table-header>
-              <s-table-header format="currency">Price</s-table-header>
-              <s-table-header format="currency">Max bid</s-table-header>
+              <s-table-header format="currency">{hidden ? "Amount" : "Price"}</s-table-header>
+              {hidden ? null : <s-table-header format="currency">Max bid</s-table-header>}
               <s-table-header>Time</s-table-header>
               <s-table-header>Actions</s-table-header>
             </s-table-header-row>
@@ -110,19 +120,23 @@ export default function AuctionPage() {
                     {b.customerNumber
                       ? <s-link href={`shopify://admin/customers/${b.customerNumber}`}>{b.bidder.handle}</s-link>
                       : b.bidder.handle}
-                    {b.kind === "MANUAL" ? null : <> <s-badge>{b.kind === "AUTO" ? "Automatic" : "Buy it now"}</s-badge></>}
-                    {b.bidder.id === a.leaderBidderId && !b.retractedAt ? <> <s-badge tone="success">Leading</s-badge></> : null}
+                    {b.kind === "MANUAL" ? null : <> <s-badge>{b.kind === "AUTO" ? "Automatic" : falling ? "Took the price" : "Buy it now"}</s-badge></>}
+                    {b.bidder.id === a.leaderBidderId && !b.retractedAt ? <> <s-badge tone="success">{hidden ? "Highest" : "Leading"}</s-badge></> : null}
                   </s-table-cell>
                   <s-table-cell>{money(b.visiblePrice, brand)}</s-table-cell>
-                  <s-table-cell>{money(b.maxAmount, brand)}</s-table-cell>
+                  {hidden ? null : <s-table-cell>{money(b.maxAmount, brand)}</s-table-cell>}
                   <s-table-cell>{when(b.createdAt, brand)}</s-table-cell>
                   <s-table-cell>
                     {b.retractedAt ? <s-text color="subdued">Retracted: {b.retractReason}</s-text> : (
                       <s-stack gap="small-300">
+                        {offers && a.status === "LIVE" && b.kind === "MANUAL" ? (
+                          <ActionForm intent="accept" values={{ bidId: b.id }} button="Accept" variant="primary"
+                            confirm={`Sells the lot for ${money(b.maxAmount, brand)} and ends it. The buyer gets an invoice.`} />
+                        ) : null}
                         {a.status === "LIVE" && b.kind === "MANUAL" ? (
-                          <ActionForm intent="retract" values={{ bidId: b.id }} button="Retract" variant="tertiary"
-                            confirm="The price is worked out again without this bid.">
-                            <s-text-field name="reason" label="Reason" required />
+                          <ActionForm intent="retract" values={{ bidId: b.id }} button={offers ? "Decline" : "Retract"} variant="tertiary"
+                            confirm={offers ? "The bidder gets an email and can make another offer." : "The price is worked out again without this bid."}>
+                            <s-text-field name="reason" label={offers ? "Reason (only you see it)" : "Reason"} required />
                           </ActionForm>
                         ) : null}
                         {b.kind !== "AUTO" && b.bidder.status !== "BLOCKED" ? (
@@ -136,7 +150,7 @@ export default function AuctionPage() {
               ))}
             </s-table-body>
           </s-table>
-        ) : <s-paragraph>No bids yet.</s-paragraph>}
+        ) : <s-paragraph>{offers ? "No offers yet." : "No bids yet."}</s-paragraph>}
       </s-section>
 
       <s-section slot="aside" heading="Summary">

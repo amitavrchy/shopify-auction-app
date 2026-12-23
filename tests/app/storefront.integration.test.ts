@@ -231,6 +231,19 @@ describe("webhooks", () => {
     expect(world.subjects("merchant")).toContain("An auction order was cancelled");
   });
 
+  it("tells the merchant once when a lot is bought outside its invoice", async () => {
+    const lot = await makeLiveAuction(shop.id, { productId: "gid://shopify/Product/515151" });
+    const world = makeWorld(shop.id);
+    const order = { admin_graphql_api_id: "gid://shopify/Order/77", name: "#1077", line_items: [{ product_id: 515151 }, { product_id: null }] };
+    await hook("orders/paid", { ...order, line_items: [{ product_id: 1 }] });
+    expect(await prisma.incident.count({ where: { shopId: shop.id } })).toBe(0);
+    await hook("orders/paid", order);
+    await hook("orders/paid", order);
+    await world.run();
+    expect(world.subjects("merchant")).toEqual(["An auction item was bought without its invoice"]);
+    expect(await prisma.incident.findMany({ where: { shopId: shop.id } })).toMatchObject([{ kind: "OUTSIDE_SALE", detail: expect.stringContaining(lot.title) }]);
+  });
+
   it("cancels the auctions of a deleted product and tells bidders", async () => {
     const productId = "gid://shopify/Product/424242";
     const lot = await makeLiveAuction(shop.id, { productId });

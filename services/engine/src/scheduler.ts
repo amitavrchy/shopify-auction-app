@@ -1,4 +1,4 @@
-import { monthKey } from "@card-auctions/core";
+import { hidesBids, monthKey } from "@card-auctions/core";
 import {
   dbNow, discordEnabled, enqueue, getShopContext, inTransaction, syncLot,
 } from "@card-auctions/db";
@@ -50,7 +50,7 @@ export function queueEndingSoon(db: Db, limit = 50): Promise<number> {
     for (const { id, shopId } of due) {
       const lot = await tx.auction.update({ where: { id }, data: { endingSoonQueued: true } });
       const watches = await tx.watch.findMany({ where: { auctionId: id }, select: { bidderId: true } });
-      await enqueue(tx, watches.filter((w) => w.bidderId !== lot.leaderBidderId).map(({ bidderId }) => ({
+      await enqueue(tx, watches.filter((w) => hidesBids(lot.format) || w.bidderId !== lot.leaderBidderId).map(({ bidderId }) => ({
         shopId, type: "EMAIL_ENDING_SOON" as const, payload: { auctionId: id, bidderId }, key: `${id}:${bidderId}`,
       })));
       if (discordEnabled(await getShopContext(tx, shopId), "endingSoon")) {

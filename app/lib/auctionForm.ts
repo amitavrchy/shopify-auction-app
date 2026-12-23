@@ -1,5 +1,5 @@
 import { fromZoned, parseDecimal } from "@card-auctions/core";
-import type { ShopSettings } from "@card-auctions/core";
+import type { AuctionFormat, ShopSettings } from "@card-auctions/core";
 
 export const GRADERS = ["PSA", "BGS", "CGC", "SGC", "Other"] as const;
 export const DETAIL_FIELDS = [
@@ -7,7 +7,17 @@ export const DETAIL_FIELDS = [
   ["year", "Year"], ["setName", "Set name"], ["cardNumber", "Card number"],
 ] as const;
 
+export const FORMATS: Record<AuctionFormat, { label: string; about: string }> = {
+  ENGLISH: { label: "Open bids", about: "Everyone sees the current bid. The highest bidder wins at the end." },
+  SEALED: { label: "Sealed bids", about: "Nobody sees the other bids. At the end the highest bid wins and pays that amount." },
+  FALLING: { label: "Falling price", about: "The price drops in steps. The first shopper to take it wins at that price." },
+  OFFER: { label: "Offers", about: "Shoppers send offers. You accept or decline each one while the lot is open." },
+};
+export const readFormat = (value: unknown): AuctionFormat =>
+  (typeof value === "string" && Object.hasOwn(FORMATS, value) ? (value as AuctionFormat) : "ENGLISH");
+
 export type AuctionFormInput = {
+  format: AuctionFormat; dropAmount: number | null; dropEverySec: number | null;
   variantId: string;
   startsAt: Date; endsAt: Date;
   startPrice: number; reservePrice: number | null; buyNowPrice: number | null; buyNowUntilReserve: boolean;
@@ -41,17 +51,24 @@ export function readAuctionForm(
     if (value === null) errors[`${name}Time`] = "Enter a date, and a time such as 18:30.";
     return new Date(value ?? now);
   };
+  const format = readFormat(form.get("format"));
+  const falling = format === "FALLING";
+  const every = text("dropEveryMin");
+  if (falling && (!/^\d{1,5}$/.test(every) || Number(every) < 1 || Number(every) > 10_080)) {
+    errors.dropEveryMin = "Enter 1 to 10080 minutes.";
+  }
   const variantId = text("variantId");
   if (!/^gid:\/\/shopify\/ProductVariant\/\d+$/.test(variantId)) errors.variantId = "Choose a product.";
   const max = text("maxExtensions");
   if (max && !/^\d{1,4}$/.test(max)) errors.maxExtensions = "Enter a whole number.";
   const grader = text("grader");
   const input: AuctionFormInput = {
+    format, dropAmount: falling ? amount("dropAmount", true) : null, dropEverySec: falling ? Number(every) * 60 : null,
     variantId,
     startsAt: form.has("startNow") ? new Date(now) : at("starts"),
     endsAt: at("ends"),
     startPrice: amount("startPrice", true) ?? 0,
-    reservePrice: amount("reservePrice", false),
+    reservePrice: amount("reservePrice", falling),
     buyNowPrice: amount("buyNowPrice", false),
     buyNowUntilReserve: form.has("buyNowUntilReserve"),
     softCloseWindowSec: seconds("softCloseWindowSec", settings.softCloseWindowSec),

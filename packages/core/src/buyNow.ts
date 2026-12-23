@@ -4,10 +4,11 @@ import type { Accepted, AuctionEvent, AuctionState, Rejected } from "./auction.t
 export function isBuyNowAvailable(
   state: Pick<
     AuctionState,
-    "buyNowPrice" | "bidCount" | "buyNowUntilReserve" | "reservePrice" | "currentPrice"
+    "format" | "buyNowPrice" | "bidCount" | "buyNowUntilReserve" | "reservePrice" | "currentPrice"
   >,
 ): boolean {
   if (state.buyNowPrice === null) return false;
+  if (state.format === "OFFER") return true; // "Buy it now, or make an offer"
   if (state.bidCount === 0) return true;
   return (
     state.buyNowUntilReserve &&

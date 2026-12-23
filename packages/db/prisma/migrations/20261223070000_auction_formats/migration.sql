@@ -1,0 +1,5 @@
+CREATE TYPE "AuctionFormat" AS ENUM ('ENGLISH', 'SEALED', 'FALLING', 'OFFER');
+ALTER TABLE "Auction"
+  ADD COLUMN "format" "AuctionFormat" NOT NULL DEFAULT 'ENGLISH',
+  ADD COLUMN "dropAmount" INTEGER,
+  ADD COLUMN "dropEverySec" INTEGER;

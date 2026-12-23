@@ -39,6 +39,13 @@ enum Plan {
   PRO
 }
 
+enum AuctionFormat {
+  ENGLISH
+  SEALED
+  FALLING
+  OFFER
+}
+
 enum AuctionStatus {
   DRAFT
   SCHEDULED
@@ -152,6 +159,9 @@ model Auction {
   productHandle      String
   title              String // snapshot
   imageUrl           String?
+  format             AuctionFormat       @default(ENGLISH)
+  dropAmount         Int? // FALLING: the price drops by this ...
+  dropEverySec       Int? // ... every so many seconds, down to reservePrice
   status             AuctionStatus       @default(DRAFT)
   outcome            AuctionOutcome?
   startsAt           DateTime            @db.Timestamptz(3)

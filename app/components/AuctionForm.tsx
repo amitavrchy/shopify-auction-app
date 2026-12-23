@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { Form, useNavigation } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
-import { DETAIL_FIELDS, GRADERS } from "../lib/auctionForm";
+import type { AuctionFormat } from "@card-auctions/core";
+import { DETAIL_FIELDS, FORMATS, GRADERS } from "../lib/auctionForm";
 import type { ActionResult } from "../lib/admin.server";
 import { flag, Result } from "./ui";
 import type { Brand } from "./ui";
 
 export type AuctionFormValues = {
+  format: AuctionFormat; dropAmount: string; dropEveryMin: string;
   variantId?: string; title?: string; imageUrl?: string | null;
   startsDate: string; startsTime: string; endsDate: string; endsTime: string;
   startPrice: string; reservePrice: string; buyNowPrice: string; buyNowUntilReserve: boolean;
@@ -15,14 +17,21 @@ export type AuctionFormValues = {
   details: Partial<Record<string, string | null>>;
 };
 
-export function AuctionForm({ values, tables, brand, result, inEvent = false, scheduled = false }: {
+export function AuctionForm({ values, tables, brand, result, inEvent = false, scheduled = false, canFormats = true }: {
   values: AuctionFormValues; tables: { id: string; name: string }[]; brand: Brand; result?: ActionResult;
-  inEvent?: boolean; scheduled?: boolean;
+  inEvent?: boolean; scheduled?: boolean; canFormats?: boolean;
 }) {
   const shopify = useAppBridge();
   const busy = useNavigation().state !== "idle";
   const [product, setProduct] = useState({ id: values.variantId, title: values.title, image: values.imageUrl });
   const errors = result?.fields ?? {};
+  const { format } = values;
+  const price = {
+    ENGLISH: { start: "Starting bid", reserve: "Reserve price", note: "Optional. The lot is not sold below this. Bidders never see the amount." },
+    SEALED: { start: "Lowest bid allowed", reserve: "Reserve price", note: "Optional. The lot is not sold below this. Bidders never see the amount." },
+    FALLING: { start: "Starting price", reserve: "Lowest price", note: "The price stops here. Shoppers never see this amount in advance." },
+    OFFER: { start: "Lowest offer allowed", reserve: "Accept automatically from", note: "Optional. An offer of this much or more wins at once. Shoppers never see the amount." },
+  }[format];
 
   async function pick() {
     const picked = await shopify.resourcePicker({
@@ -37,8 +46,24 @@ export function AuctionForm({ values, tables, brand, result, inEvent = false, sc
   return (
     <Form method="post">
       <input type="hidden" name="variantId" value={product.id ?? ""} />
+      <input type="hidden" name="format" value={format} />
       <s-stack gap="base">
         <Result result={result} />
+        {values.variantId || scheduled || inEvent ? null : (
+          <s-section heading="Kind of auction">
+            <s-stack gap="small">
+              <s-stack direction="inline" gap="small-300">
+                {(Object.keys(FORMATS) as AuctionFormat[]).map((f) => (
+                  <s-button key={f} variant={f === format ? "primary" : "secondary"} href={canFormats || f === "ENGLISH" ? `/app/auctions/new?format=${f}` : "/app/billing"}>
+                    {FORMATS[f].label}
+                  </s-button>
+                ))}
+              </s-stack>
+              <s-paragraph>{FORMATS[format].about}</s-paragraph>
+              {canFormats ? null : <s-paragraph color="subdued">The other kinds need a higher plan.</s-paragraph>}
+            </s-stack>
+          </s-section>
+        )}
         <s-section heading="Product">
           <s-stack gap="base">
             {product.id ? (
@@ -75,20 +100,30 @@ export function AuctionForm({ values, tables, brand, result, inEvent = false, sc
         )}
         <s-section heading="Price">
           <s-stack gap="base">
-            <s-text-field name="startPrice" label="Starting bid" suffix={brand.currency} value={values.startPrice} error={errors.startPrice} />
-            <s-text-field name="reservePrice" label="Reserve price" suffix={brand.currency} value={values.reservePrice}
-              error={errors.reservePrice} details="Optional. The lot is not sold below this. Bidders never see the amount." />
-            <s-text-field name="buyNowPrice" label="Buy it now price" suffix={brand.currency} value={values.buyNowPrice}
-              error={errors.buyNowPrice} details="Optional. Ends the auction at once." />
+            <s-text-field name="startPrice" label={price.start} suffix={brand.currency} value={values.startPrice} error={errors.startPrice} />
+            <s-text-field name="reservePrice" label={price.reserve} suffix={brand.currency} value={values.reservePrice}
+              error={errors.reservePrice} details={price.note} />
+            {format === "FALLING" ? (
+              <s-grid gridTemplateColumns="1fr 1fr" gap="base">
+                <s-text-field name="dropAmount" label="Drop the price by" suffix={brand.currency} value={values.dropAmount} error={errors.dropAmount} />
+                <s-number-field name="dropEveryMin" label="Every" suffix="minutes" value={values.dropEveryMin} error={errors.dropEveryMin} />
+              </s-grid>
+            ) : null}
+            {format === "ENGLISH" || format === "OFFER" ? (
+              <s-text-field name="buyNowPrice" label="Buy it now price" suffix={brand.currency} value={values.buyNowPrice}
+                error={errors.buyNowPrice} details="Optional. Ends the auction at once." />
+            ) : null}
+            {format === "ENGLISH" ? <>
             <s-checkbox name="buyNowUntilReserve" value="on" checked={flag(values.buyNowUntilReserve)}
               label="Keep Buy it now until the reserve is met" details="Otherwise it goes away with the first bid." />
             <s-select name="incrementTableId" label="Bid increments" value={values.incrementTableId ?? ""}>
               <s-option value="">Standard increments</s-option>
               {tables.map((t) => <s-option key={t.id} value={t.id}>{t.name}</s-option>)}
             </s-select>
+            </> : null}
           </s-stack>
         </s-section>
-        <s-section heading="Late bids">
+        {format === "ENGLISH" ? <s-section heading="Late bids">
           <s-stack gap="base">
             <s-number-field name="softCloseWindowSec" label="Extend when a bid comes in the last" suffix="seconds"
               value={String(values.softCloseWindowSec)} error={errors.softCloseWindowSec} />
@@ -97,7 +132,7 @@ export function AuctionForm({ values, tables, brand, result, inEvent = false, sc
             <s-number-field name="maxExtensions" label="Most extensions" value={values.maxExtensions?.toString() ?? ""}
               error={errors.maxExtensions} details="Leave empty for no limit." />
           </s-stack>
-        </s-section>
+        </s-section> : null}
         <s-section heading="Card details">
           <s-stack gap="base">
             <s-select name="grader" label="Grader" value={values.details.grader ?? ""}>

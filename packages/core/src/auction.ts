@@ -1,16 +1,29 @@
 import type { Minor } from "./money.ts";
 
 export type AuctionStatus = "DRAFT" | "SCHEDULED" | "LIVE" | "ENDED" | "CANCELLED";
+/**
+ * ENGLISH: open bids with proxy bidding. SEALED: nobody sees the others' bids; the highest
+ * wins at the end. FALLING: the price drops in steps until somebody takes it. OFFER: shoppers
+ * offer, the merchant (or a set amount) accepts.
+ */
+export type AuctionFormat = "ENGLISH" | "SEALED" | "FALLING" | "OFFER";
+/** Bidders must not learn about the others' amounts or who is ahead. */
+export const hidesBids = (format: AuctionFormat) => format === "SEALED" || format === "OFFER";
 export type AuctionOutcome = "SOLD" | "BOUGHT_NOW" | "RESERVE_NOT_MET" | "NO_BIDS" | "UNSOLD";
 export type BidKind = "MANUAL" | "AUTO" | "BUY_NOW";
 
 /** All times are epoch milliseconds (UTC). */
 export type AuctionState = {
+  format: AuctionFormat;
   status: AuctionStatus;
   startsAt: number;
   endsAt: number;
   startPrice: Minor;
+  /** FALLING: the lowest price. OFFER: offers from here are accepted at once. */
   reservePrice: Minor | null;
+  /** FALLING only: how much the price drops, and how often. */
+  dropAmount: Minor | null;
+  dropEverySec: number | null;
   buyNowPrice: Minor | null;
   buyNowUntilReserve: boolean;
   currentPrice: Minor;
@@ -42,7 +55,9 @@ export type BidError =
   | { code: "BID_NOT_HIGHER"; yourMax: Minor }
   | { code: "BUY_NOW_UNAVAILABLE" };
 
-export type Accepted<S> = { ok: true; newState: S; bidRows: BidRow[]; events: AuctionEvent[] };
+export type Sale = { outcome: "SOLD" | "BOUGHT_NOW"; winnerBidderId: string; hammerPrice: Minor };
+/** `sale` is set when this bid ends the auction. */
+export type Accepted<S> = { ok: true; newState: S; bidRows: BidRow[]; events: AuctionEvent[]; sale?: Sale };
 export type Rejected = { ok: false; error: BidError };
 
 /** Shared validity check: rule 1 of BUILD_SPEC 9.2. */

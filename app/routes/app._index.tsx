@@ -1,4 +1,5 @@
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { priceNow } from "@card-auctions/core";
 import { useLoaderData } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { prisma, RuleError } from "@card-auctions/db";
@@ -26,7 +27,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     }),
     prisma.auction.findMany({
       where: { shopId, status: "LIVE" }, orderBy: { endsAt: "asc" }, take: 5,
-      select: { id: true, title: true, currentPrice: true, bidCount: true, endsAt: true },
+      select: {
+        id: true, title: true, currentPrice: true, bidCount: true, endsAt: true, format: true, status: true,
+        startsAt: true, startPrice: true, reservePrice: true, dropAmount: true, dropEverySec: true,
+      },
     }),
     prisma.incident.findMany({
       where: { OR: [{ shopId }, { shopId: null }], resolvedAt: null }, orderBy: { startedAt: "desc" }, take: 5,
@@ -37,7 +41,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const editor = `https://${shop.domain}/admin/themes/current/editor`;
   const key = process.env.SHOPIFY_API_KEY;
   return {
-    brand: brand(ctx), live, scheduled, ending, incidents, guard, done: shop.setupDone, hasAuction: !!anyAuction,
+    brand: brand(ctx), live, scheduled, incidents, guard,
+    ending: ending.map((a) => ({ id: a.id, title: a.title, bidCount: a.bidCount, endsAt: a.endsAt, currentPrice: priceNow(a) })), done: shop.setupDone, hasAuction: !!anyAuction,
     unpaid: { count: unpaid._count, total: unpaid._sum.total ?? 0 }, sold: { count: sold._count, total: sold._sum.hammerPrice ?? 0 },
     links: {
       embed: `${editor}?context=apps&template=product&activateAppId=${key}/auction-embed`,

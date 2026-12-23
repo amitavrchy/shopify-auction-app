@@ -22,6 +22,7 @@ export const loader = async ({ request, params }: LoaderFunctionArgs) => {
   const ends = toZoned(a.endsAt.getTime(), shop.timezone);
   const amount = (n: number | null) => (n === null ? "" : toDecimal(n, shop.currency));
   const values: AuctionFormValues = {
+    format: a.format, dropAmount: amount(a.dropAmount), dropEveryMin: a.dropEverySec ? String(a.dropEverySec / 60) : "",
     variantId: a.variantId, title: a.title, imageUrl: a.imageUrl,
     startsDate: starts.date, startsTime: starts.time, endsDate: ends.date, endsTime: ends.time,
     startPrice: amount(a.startPrice), reservePrice: amount(a.reservePrice), buyNowPrice: amount(a.buyNowPrice),
@@ -38,6 +39,7 @@ export const action = async ({ request, params }: ActionFunctionArgs) => {
   const form = await request.formData();
   const existing = await find(shop.id, params.id);
   if (!existing) return { error: "This auction can no longer be changed." };
+  form.set("format", existing.format); // chosen once, when the auction is made
   if (existing.eventId) {
     // The event sets its lots' times; the form leaves them out.
     const starts = toZoned(existing.startsAt.getTime(), shop.timezone);

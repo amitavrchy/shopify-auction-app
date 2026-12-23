@@ -10,6 +10,7 @@ export const FEATURES = {
   CSV_IMPORT: "CSV import",
   DAILY_SUMMARY: "Daily summary email",
   NO_BRANDING: "Remove Card Auctions branding",
+  FORMATS: "Sealed bids, falling prices and offers",
   EVENTS: "Events with staggered closing",
   BUYERS_PREMIUM: "Buyer's premium",
   DISCORD: "Discord alerts",
@@ -36,6 +37,7 @@ const STARTER_FEATURES: Feature[] = [
   "CSV_IMPORT",
   "DAILY_SUMMARY",
   "NO_BRANDING",
+  "FORMATS",
 ];
 
 /** BUILD_SPEC 14. Starting values only: the app owner edits them in the admin. */

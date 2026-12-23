@@ -1,5 +1,5 @@
-import { formatMoney } from "@card-auctions/core";
-import type { ShopContext } from "@card-auctions/db";
+import { formatMoney, priceNow } from "@card-auctions/core";
+import type { Auction, ShopContext } from "@card-auctions/db";
 
 /** For text inside HTML that Shopify also runs as Liquid: braces must not start a tag. */
 export const esc = (text: unknown) => String(text ?? "").replace(/[&<>"'{}%]/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -65,18 +65,18 @@ export const formatter = (ctx: ShopContext) => ({
   }).format(at),
 });
 
-type CardLot = {
-  id: string; title: string; imageUrl: string | null; productHandle: string; status: string; currentPrice: number; bidCount: number;
-  startsAt: Date; endsAt: Date; lotNumber: number | null;
-};
+/** The same words as the theme extension's script uses. */
+export const priceLabel = (lot: Pick<Auction, "format" | "status" | "bidCount">) =>
+  lot.format === "OFFER" ? "Offers from" : lot.format === "SEALED" ? "Sealed bids from" : lot.format === "FALLING" ? "Price now"
+    : lot.status === "SCHEDULED" ? "Starts at" : lot.bidCount ? "Current bid" : "Starting bid";
 /** The theme extension's script finds data-ca-lot and keeps price and time current. */
-export function card(ctx: ShopContext, lot: CardLot): string {
+export function card(ctx: ShopContext, lot: Auction): string {
   const { money, when } = formatter(ctx);
   const upcoming = lot.status === "SCHEDULED";
   return `<li class="ca-card" data-ca-lot="${esc(lot.id)}"><a href="/products/${esc(lot.productHandle)}" class="ca-link">
 ${lot.imageUrl ? `<img src="${esc(lot.imageUrl)}" alt="" loading="lazy">` : `<span class="ca-noimg"></span>`}
 <strong>${lot.lotNumber ? `Lot ${lot.lotNumber}: ` : ""}${esc(lot.title)}</strong>
-<span class="ca-num" data-ca="price">${upcoming ? "Starts at" : lot.bidCount ? "Current bid" : "Starting bid"} ${esc(money(lot.currentPrice))}</span>
+<span class="ca-num" data-ca="price">${priceLabel(lot)} ${esc(money(priceNow(lot)))}</span>
 <span class="ca-num" data-ca="time">${upcoming ? "Opens" : "Ends"} ${esc(when(upcoming ? lot.startsAt : lot.endsAt))}</span></a></li>`;
 }
 export const grid = (cards: string[]) => `<ul class="ca-grid">${cards.join("")}</ul>`;

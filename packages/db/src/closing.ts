@@ -22,7 +22,9 @@ export async function finishAuction(
 ): Promise<Auction> {
   const ended = await tx.auction.update({
     where: { id: auction.id },
-    data: { ...result, status: "ENDED", closedAt: now, version: { increment: 1 } },
+    data: {
+      ...result, ...(result.hammerPrice === null ? {} : { currentPrice: result.hammerPrice }), status: "ENDED", closedAt: now, version: { increment: 1 },
+    },
   });
   const ctx = await getShopContext(tx, auction.shopId);
   const base = { shopId: auction.shopId, payload: { auctionId: auction.id }, key: auction.id };

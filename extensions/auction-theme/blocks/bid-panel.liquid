@@ -13,16 +13,19 @@
     <p class="ca-time"><span data-ca="time-label">{{ 'bid.ends' | t }}</span> <strong data-ca="time">&nbsp;</strong></p>
   </div>
   <p class="ca-facts"><span data-ca="bids"></span> <span data-ca="reserve"></span> <span data-ca="extended" role="status"></span></p>
+  <p class="ca-small" data-ca="facts"></p>
   <p class="ca-status" data-ca="status" role="status" hidden></p>
   <p data-ca="pay" hidden><a href="/apps/auction/me">{{ 'bid.pay' | t }}</a></p>
 
   <form data-ca="form" novalidate hidden>
-    <label for="ca-max-{{ block.id }}">{{ 'bid.your_max' | t }} ({{ shop.currency }})</label>
+    <div data-ca="amount">
+    <label data-ca="max-label" for="ca-max-{{ block.id }}">{{ 'bid.your_max' | t }} ({{ shop.currency }})</label>
     <div class="ca-row">
       <input id="ca-max-{{ block.id }}" data-ca="max" type="text" inputmode="decimal" autocomplete="off" aria-describedby="ca-help-{{ block.id }} ca-error-{{ block.id }}">
       <button type="submit" class="ca-button ca-button--main" data-ca="place">{{ 'bid.place' | t }}</button>
     </div>
-    <p class="ca-small" id="ca-help-{{ block.id }}"><span data-ca="min"></span>. {{ 'bid.explain' | t }}</p>
+    <p class="ca-small" id="ca-help-{{ block.id }}"><span data-ca="min"></span>. <span data-ca="explain">{{ 'bid.explain' | t }}</span></p>
+    </div>
     <div data-ca="terms" hidden>
       <label class="ca-check"><input type="checkbox" data-ca="accept"> <span>{{ 'bid.terms' | t }}</span></label>
       <details><summary>{{ 'bid.read_terms' | t }}</summary><p data-ca="terms-text"></p></details>

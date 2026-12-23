@@ -3,6 +3,9 @@ import type { AuctionState } from "../src/index.ts";
 export const T0 = Date.UTC(2026, 11, 23, 12);
 export function auction(overrides: Partial<AuctionState> = {}): AuctionState {
   return {
+    format: "ENGLISH",
+    dropAmount: null,
+    dropEverySec: null,
     status: "LIVE",
     startsAt: T0 - 3_600_000,
     endsAt: T0 + 3_600_000,

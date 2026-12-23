@@ -1,6 +1,7 @@
 import { applyBid, monthKey, withinMonthlyLimit } from "@card-auctions/core";
 import type { AuctionState } from "@card-auctions/core";
 import type { Prisma } from "@prisma/client";
+import { finishAuction } from "../closing.ts";
 import { enqueue } from "../outbox.ts";
 import { dbNow, inTransaction, lockAuction, notifyAuction, stateColumns, toState } from "../tx.ts";
 import type { Auction, Db, Tx } from "../types.ts";
@@ -52,14 +53,30 @@ export type NewAuction = Omit<
 > & { details?: Omit<Prisma.LotDetailsUncheckedCreateInput, "auctionId"> };
 
 export function checkAuctionInput(a: NewAuction): void {
-  const money = [a.startPrice, a.reservePrice, a.buyNowPrice].filter((v) => v != null) as number[];
+  const money = [a.startPrice, a.reservePrice, a.buyNowPrice, a.dropAmount].filter((v) => v != null) as number[];
   if (money.some((v) => !Number.isInteger(v) || v < 0 || v > 2_000_000_000)) {
     throw new RuleError("INVALID", "Prices must be valid amounts.");
   }
   if (new Date(a.endsAt) <= new Date(a.startsAt)) {
     throw new RuleError("INVALID", "The end must be after the start.");
   }
-  if (a.reservePrice != null && a.reservePrice < a.startPrice) {
+  const format = a.format ?? "ENGLISH";
+  if (format !== "ENGLISH" && a.eventId) throw new RuleError("INVALID", "Events hold open auctions only.");
+  if (format === "FALLING") {
+    if (a.reservePrice == null || a.reservePrice >= a.startPrice) {
+      throw new RuleError("INVALID", "The lowest price must be below the starting price.");
+    }
+    if (!a.dropAmount) throw new RuleError("INVALID", "Say how much the price drops each time.");
+    if (!Number.isInteger(a.dropEverySec) || a.dropEverySec! < 10 || a.dropEverySec! > 604_800) {
+      throw new RuleError("INVALID", "The price can drop every 10 seconds up to every 7 days.");
+    }
+  } else if (a.dropAmount != null || a.dropEverySec != null) {
+    throw new RuleError("INVALID", "Only a falling-price auction has price drops.");
+  }
+  if ((format === "FALLING" || format === "SEALED") && a.buyNowPrice != null) {
+    throw new RuleError("INVALID", "This kind of auction has no Buy it now price.");
+  }
+  if (format !== "FALLING" && a.reservePrice != null && a.reservePrice < a.startPrice) {
     throw new RuleError("INVALID", "The reserve must be at least the start price.");
   }
   if (a.buyNowPrice != null && a.buyNowPrice <= Math.max(a.startPrice, a.reservePrice ?? 0)) {
@@ -91,6 +108,9 @@ export async function scheduleAuction(tx: Tx, auction: Auction): Promise<Auction
   if (auction.status !== "DRAFT") throw new RuleError("NOT_DRAFT", "Only a draft can be scheduled.");
   const now = await dbNow(tx);
   if (auction.endsAt <= now) throw new RuleError("INVALID", "The end time is already in the past.");
+  if (auction.format !== "ENGLISH" && !(await getShopContext(tx, auction.shopId)).can("FORMATS")) {
+    throw new RuleError("PLAN_FEATURE", "Your plan includes open auctions only. Upgrade for sealed bids, falling prices and offers.");
+  }
   await assertPlanLimit(tx, auction.shopId, auction.isTest ? 0 : 1, now);
   await assertProductFree(tx, auction.shopId, auction.productId, auction.id);
   const updated = await tx.auction.update({
@@ -190,9 +210,12 @@ export function retractBid(db: Db, shopId: string, bidId: string, reason: string
       ...toState(auction), currentPrice: auction.startPrice, bidCount: 0,
       leaderBidderId: null, leaderMaxBid: null, maxExtensions: 0,
     };
+    const own = new Map<string, number>();
     for (const { bidderId, maxAmount } of remaining.filter((b) => b.kind === "MANUAL")) {
-      const result = applyBid(state, { bidderId, maxAmount }, table, now.getTime());
-      if (result.ok) state = result.newState;
+      const result = applyBid(state, { bidderId, maxAmount, ownMax: own.get(bidderId) ?? null }, table, now.getTime());
+      if (!result.ok) continue;
+      state = result.newState;
+      own.set(bidderId, maxAmount);
     }
     const updated = await tx.auction.update({
       where: { id: auction.id },
@@ -202,8 +225,30 @@ export function retractBid(db: Db, shopId: string, bidId: string, reason: string
         endsAt: auction.endsAt, extensionCount: auction.extensionCount, version: auction.version + 1,
       },
     });
+    if (auction.format === "OFFER") {
+      await enqueue(tx, [{
+        shopId, type: "EMAIL_OFFER_DECLINED", payload: { auctionId: auction.id, bidderId: bid.bidderId, bidId }, key: bidId,
+      }]);
+    }
     await notifyAuction(tx, updated);
     return updated;
+  });
+}
+
+/** OFFER: sells the lot to the bidder who made this offer, at the amount they offered. */
+export function acceptOffer(db: Db, shopId: string, bidId: string): Promise<Auction> {
+  return inTransaction(db, async (tx) => {
+    const found = await tx.bid.findUnique({ where: { id: bidId }, select: { auctionId: true } });
+    if (!found) throw new RuleError("NOT_FOUND", "Offer not found.");
+    const auction = await lockOwned(tx, shopId, found.auctionId);
+    const now = await dbNow(tx);
+    if (auction.format !== "OFFER" || auction.status !== "LIVE" || auction.endsAt <= now) {
+      throw new RuleError("NOT_OPEN", "This lot no longer takes offers.");
+    }
+    const bid = await tx.bid.findUniqueOrThrow({ where: { id: bidId }, include: { bidder: true } });
+    if (bid.retractedAt) throw new RuleError("INVALID", "This offer was declined.");
+    if (bid.bidder.status === "BLOCKED") throw new RuleError("INVALID", "This bidder is blocked.");
+    return finishAuction(tx, auction, { outcome: "SOLD", winnerBidderId: bid.bidderId, hammerPrice: bid.maxAmount }, now);
   });
 }
 
@@ -223,6 +268,7 @@ export async function relistAuction(tx: Tx, shopId: string, auctionId: string): 
   return createAuction(tx, shopId, {
     productId: old.productId, variantId: old.variantId, productHandle: old.productHandle,
     title: old.title, imageUrl: old.imageUrl, startsAt: now, endsAt: new Date(now.getTime() + length),
+    format: old.format, dropAmount: old.dropAmount, dropEverySec: old.dropEverySec,
     maxExtensions: old.maxExtensions, softCloseWindowSec: old.softCloseWindowSec,
     softCloseExtendSec: old.softCloseExtendSec, startPrice: old.startPrice, reservePrice: old.reservePrice,
     buyNowPrice: old.buyNowPrice, buyNowUntilReserve: old.buyNowUntilReserve,

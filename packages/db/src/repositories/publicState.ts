@@ -1,4 +1,4 @@
-import { isBuyNowAvailable, minNextBid } from "@card-auctions/core";
+import { fallingPrice, hidesBids, isBuyNowAvailable, minNextBid } from "@card-auctions/core";
 import type { Auction, Tx } from "../types.ts";
 import { getIncrementTable } from "./shops.ts";
 
@@ -6,6 +6,7 @@ import { getIncrementTable } from "./shops.ts";
 export type PublicLotState = {
   id: string;
   productHandle: string;
+  format: Auction["format"];
   title: string;
   imageUrl: string | null;
   lotNumber: number | null;
@@ -22,6 +23,8 @@ export type PublicLotState = {
   reserveSet: boolean;
   reserveMet: boolean;
   buyNowPrice: number | null;
+  /** FALLING: when the price drops next. */
+  nextDropAt: string | null;
   version: number;
 };
 
@@ -44,25 +47,33 @@ export async function publicLots(
   for (const id of new Set(visible.map((a) => a.incrementTableId))) {
     tables.set(id, await getIncrementTable(tx, shop.id, id));
   }
-  return visible.map((a) => ({
+  return visible.map((a) => {
+    const hidden = hidesBids(a.format);
+    const ended = a.status === "ENDED" || a.status === "CANCELLED";
+    const falling = a.format === "FALLING" && !ended ? fallingPrice({ ...a, startsAt: a.startsAt.getTime() }, now.getTime()) : null;
+    return {
     id: a.id,
     productHandle: a.productHandle,
+    format: a.format,
     title: a.title,
     imageUrl: a.imageUrl,
     lotNumber: a.lotNumber,
     status: a.status as PublicLotState["status"],
     outcome: a.outcome,
     currency: shop.currency,
-    currentPrice: a.currentPrice,
-    minNextBid: minNextBid(a, tables.get(a.incrementTableId)),
+    currentPrice: falling?.price ?? a.currentPrice,
+    minNextBid: falling?.price ?? minNextBid(a, tables.get(a.incrementTableId)),
     bidCount: a.bidCount,
     startsAt: a.startsAt.toISOString(),
     endsAt: a.endsAt.toISOString(),
     serverTime: now.toISOString(),
-    leaderHandle: a.leaderBidderId ? (handles.get(a.leaderBidderId) ?? null) : null,
-    reserveSet: a.reservePrice !== null,
-    reserveMet: a.reservePrice === null || (a.bidCount > 0 && a.currentPrice >= a.reservePrice),
-    buyNowPrice: a.status !== "ENDED" && a.status !== "CANCELLED" && isBuyNowAvailable(a) ? a.buyNowPrice : null,
+    leaderHandle: a.leaderBidderId && !(hidden && !ended) ? (handles.get(a.leaderBidderId) ?? null) : null,
+    // Only an open auction shows whether its reserve is met.
+    reserveSet: a.format === "ENGLISH" && a.reservePrice !== null,
+    reserveMet: a.format !== "ENGLISH" || a.reservePrice === null || (a.bidCount > 0 && a.currentPrice >= a.reservePrice),
+    buyNowPrice: !ended && isBuyNowAvailable(a) ? a.buyNowPrice : null,
+    nextDropAt: falling?.nextDropAt ? new Date(falling.nextDropAt).toISOString() : null,
     version: a.version,
-  }));
+    };
+  });
 }

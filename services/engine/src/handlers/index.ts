@@ -1,6 +1,6 @@
-import { currencyDigits, feeBps, formatMoney, settlementTotals, usageFee } from "@card-auctions/core";
+import { currencyDigits, feeBps, formatMoney, hidesBids, priceNow, settlementTotals, usageFee } from "@card-auctions/core";
 import {
-  customerData, decrypt, getShopContext, lapseSettlement, linkToken, markInvoiced, markPaid, settleWin,
+  customerData, decrypt, getShopContext, lapseSettlement, linkToken, markInvoiced, markPaid, reportOutsideSale, settleWin,
 } from "@card-auctions/db";
 import type { Db, JobType, OutboxJob, ShopContext } from "@card-auctions/db";
 import type { UsdRate } from "../fx.ts";
@@ -15,7 +15,7 @@ import type { LotMetafield, ShopifyApi } from "../shopify/api.ts";
 export type HandlerDeps = {
   db: Db; shopify: ShopifyApi; sendEmail: SendEmail; postDiscord: PostDiscord; usdRate: UsdRate;
 };
-type Payload = Record<string, string | boolean | undefined>;
+type Payload = Record<string, string | boolean | string[] | undefined>;
 
 export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }: HandlerDeps): Handlers {
   const payloadOf = (job: OutboxJob) => job.payload as Payload;
@@ -180,6 +180,9 @@ export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }:
       if (draft && !draft.orderId) throw new Error("Shopify has not linked the order to its draft yet");
       if (draft?.orderId !== p.orderId) {
         console.warn(`Order ${p.orderId} names settlement ${s.id} but does not belong to it`);
+        await reportOutsideSale(db, s.shopId, {
+          id: String(p.orderId), name: String(p.orderName ?? p.orderId), productIds: Array.isArray(p.productIds) ? p.productIds : [],
+        });
         return;
       }
       await markPaid(db, { settlementId: s.id, shopId: s.shopId, orderId: String(p.orderId) });
@@ -224,11 +227,11 @@ export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }:
     EMAIL_ENDING_SOON: withAuction(async (ctx, a, p) => {
       const bidderId = String(p.bidderId);
       const bidder = await db.bidder.findUnique({ where: { id: bidderId } });
-      if (!bidder?.outbidEmails || a.status !== "LIVE" || a.leaderBidderId === bidderId) return;
+      if (!bidder?.outbidEmails || a.status !== "LIVE" || (!hidesBids(a.format) && a.leaderBidderId === bidderId)) return; // skipping the leader of a sealed lot would tell them
       await mailBidder(ctx, bidderId, {
         subject: `Ending soon: ${a.title}`, heading: "A lot you watch is ending soon",
         lines: [`The auction ends ${formatTime(a.endsAt, ctx.shop.timezone)}.`],
-        lots: [asLot(ctx, a, a.currentPrice)], button: { label: "See the lot", url: lotUrl(ctx, a.productHandle) },
+        lots: [asLot(ctx, a, priceNow(a))], button: { label: "See the lot", url: lotUrl(ctx, a.productHandle) },
         unsubscribeUrl: pageUrl(ctx, `/unsubscribe?b=${bidderId}&t=${linkToken("unsubscribe", bidderId)}`),
       });
     }),
@@ -291,6 +294,28 @@ export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }:
         button: { label: "See the offer", url: pageUrl(ctx, `/offer/${linkToken("offer", offer.id)}`) },
       });
     },
+    EMAIL_MERCHANT_OFFER: withAuction(async (ctx, a, p) => {
+      const best = await db.bid.findFirst({
+        where: { auctionId: a.id, bidderId: String(p.bidderId), retractedAt: null }, orderBy: { maxAmount: "desc" },
+        include: { bidder: true },
+      });
+      if (!best || a.status !== "LIVE") return;
+      await mailMerchant(ctx, {
+        subject: `New offer on ${a.title}: ${formatMoney(best.maxAmount, ctx.shop.currency)}`, heading: "You have a new offer",
+        lines: [`Bidder ${best.bidder.handle} made this offer. Accept or decline it on the auction's page in Card Auctions.`],
+        lots: [asLot(ctx, a, best.maxAmount)],
+      });
+    }),
+    EMAIL_OFFER_DECLINED: withAuction(async (ctx, a, p) => {
+      const bid = await db.bid.findUnique({ where: { id: String(p.bidId) } });
+      if (!bid) return;
+      await mailBidder(ctx, bid.bidderId, {
+        subject: `Your offer on ${a.title} was declined`, heading: "Your offer was declined",
+        lines: a.status === "LIVE" ? ["You can make another offer while the lot is open."] : [],
+        lots: [asLot(ctx, a, bid.maxAmount)],
+        ...(a.status === "LIVE" ? { button: { label: "Make another offer", url: lotUrl(ctx, a.productHandle) } } : {}),
+      });
+    }),
     EMAIL_CANCELLED: withAuction(async (ctx, a, p) => mailBidder(ctx, String(p.bidderId), {
       subject: `Auction cancelled: ${a.title}`, heading: "This auction was cancelled",
       lines: ["The shop cancelled the auction. Your bid no longer counts and you owe nothing."], lots: [asLot(ctx, a)],
@@ -336,7 +361,7 @@ export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }:
       if (!incident) return;
       const heading = {
         CLOSE_LAG: "Some of your auctions closed late", PAID_AFTER_LAPSE: "A late payment needs your decision",
-        ORDER_CANCELLED: "An auction order was cancelled",
+        ORDER_CANCELLED: "An auction order was cancelled", OUTSIDE_SALE: "An auction item was bought without its invoice",
       }[incident.kind] ?? "Something needs your attention";
       await mailMerchant(await getShopContext(db, job.shopId), { subject: heading, heading, lines: [incident.detail] });
     },
@@ -356,9 +381,9 @@ export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }:
     },
 
     DISCORD_LIVE: discord(0x2e7d5b, (t) => t, (ctx, a) =>
-      `Bidding is open from ${formatMoney(a.startPrice, ctx.shop.currency)}. Ends <t:${Math.floor(a.endsAt.getTime() / 1000)}:R>.`),
+      `${a.format === "OFFER" ? "Open for offers" : a.format === "FALLING" ? "The price starts at" : "Bidding is open"}${a.format === "FALLING" ? "" : " from"} ${formatMoney(a.startPrice, ctx.shop.currency)}. Ends <t:${Math.floor(a.endsAt.getTime() / 1000)}:R>.`),
     DISCORD_ENDING_SOON: discord(0xc2570c, (t) => `Ending soon: ${t}`, (ctx, a) =>
-      `At ${formatMoney(a.currentPrice, ctx.shop.currency)}. Ends <t:${Math.floor(a.endsAt.getTime() / 1000)}:R>.`),
+      `${hidesBids(a.format) ? "From" : "At"} ${formatMoney(priceNow(a), ctx.shop.currency)}. Ends <t:${Math.floor(a.endsAt.getTime() / 1000)}:R>.`),
     DISCORD_SOLD: discord(0x1f3a8a, (t) => `Sold: ${t}`, (ctx, a) =>
       `Sold at ${formatMoney(a.hammerPrice ?? a.currentPrice, ctx.shop.currency)}.`),
   };

@@ -115,6 +115,32 @@ describe("auctions", () => {
   });
 });
 
+describe("other kinds of auction", () => {
+  it("makes a falling-price auction from its own form", async () => {
+    await show(create);
+    await prisma.shop.update({ where: { domain: world.shop }, data: { plan: "STARTER" } });
+    world.plan = "STARTER";
+    const form = { ...auctionForm, format: "FALLING", startPrice: "100", reservePrice: "40", dropAmount: "5", dropEveryMin: "30" };
+    expect((await post(create, { ...form, reservePrice: "", dropEveryMin: "0" })).fields).toMatchObject({ reservePrice: expect.any(String), dropEveryMin: expect.any(String) });
+    const id = String((await post(create, form)).location).split("/").pop()!;
+    expect(await prisma.auction.findUniqueOrThrow({ where: { id } })).toMatchObject({ format: "FALLING", dropAmount: 500, dropEverySec: 1_800, reservePrice: 4_000 });
+    expect((await show(detail, { id })).html).toContain("$5.00 every 30 min");
+    expect((await show(edit, { id })).html).toContain("Lowest price");
+  });
+  it("accepts an offer from the auction page", async () => {
+    await show(list);
+    const shop = await shopRow();
+    const lot = await makeLiveAuction(shop.id, { format: "OFFER" });
+    const buyer = await makeBidder(shop.id);
+    await placeBid(prisma, { shopId: shop.id, auctionId: lot.id, bidderId: buyer.id, maxAmount: 4_200, idempotencyKey: key() });
+    const params = { id: lot.id };
+    expect((await show(detail, params)).html).toContain("$42.00");
+    const bid = await prisma.bid.findFirstOrThrow({ where: { auctionId: lot.id } });
+    expect(await post(detail, { intent: "accept", bidId: bid.id }, params)).toEqual({ ok: "Offer accepted" });
+    expect(await prisma.auction.findUniqueOrThrow({ where: params })).toMatchObject({ outcome: "SOLD", winnerBidderId: buyer.id });
+  });
+});
+
 describe("events and import", () => {
   const eventForm = {
     title: "Friday Night", startsDate: "2030-01-01", startsTime: "10:00", endsDate: "2030-01-02", endsTime: "20:00",
