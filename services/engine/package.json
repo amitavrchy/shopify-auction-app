@@ -1,0 +1,12 @@
+{
+  "name": "@card-auctions/engine",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@card-auctions/core": "*",
+    "@card-auctions/db": "*",
+    "fastify": "^5.0.0",
+    "pg": "^8.0.0"
+  }
+}

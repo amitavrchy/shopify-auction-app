@@ -1,0 +1,9 @@
+.git
+.cache
+build
+**/node_modules
+.env
+.env.*
+!.env.example
+.shopify
+.react-router
