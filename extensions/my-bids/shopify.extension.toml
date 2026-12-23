@@ -1,0 +1,15 @@
+api_version = "2026-10"
+
+[[extensions]]
+name = "t:name"
+description = "t:description"
+handle = "my-bids"
+type = "ui_extension"
+
+  [[extensions.targeting]]
+  target = "customer-account.page.render"
+  module = "./src/MyBids.jsx"
+
+  # Turn network access on for the app in the Dev Dashboard: Settings, Access requests.
+  [extensions.capabilities]
+  network_access = true

@@ -20,7 +20,21 @@
   };
   var moneyFormat = new Intl.NumberFormat(config.locale || "en", { style: "currency", currency: config.currency });
   var digits = moneyFormat.resolvedOptions().maximumFractionDigits;
-  var money = function (minor) { return moneyFormat.format(minor / Math.pow(10, digits)); };
+  /* The shopper's own currency, when the store sells in it and the shop allows it. Bids stay in the shop's currency. */
+  var own = null;
+  function convert(on) {
+    var c = window.Shopify && window.Shopify.currency;
+    if (!on || own || !c || !(c.rate > 0) || c.active === config.currency) return;
+    var format = new Intl.NumberFormat(config.locale || "en", { style: "currency", currency: c.active });
+    own = { code: c.active, rate: Number(c.rate), format: format, digits: format.resolvedOptions().maximumFractionDigits };
+  }
+  var money = function (minor) {
+    var text = moneyFormat.format(minor / Math.pow(10, digits));
+    if (!own) return text;
+    // Rounded up, so that typing the amount shown is always enough.
+    var unit = Math.pow(10, own.digits);
+    return text + " (\u2248 " + own.format.format(Math.ceil(minor / Math.pow(10, digits) * own.rate * unit - 1e-6) / unit) + ")";
+  };
 
   /* Changes the text node itself, so the observer below is not woken every second. */
   function write(element, text) {
@@ -29,15 +43,17 @@
     else element.textContent = text;
   }
 
-  /* "1,250.50" and "1250,50" both work. Returns minor units, or null. */
+  /* "1,250.50" and "1250,50" both work. Returns minor units of the shop's currency, or null. */
   function readAmount(text) {
     text = text.replace(/[^\d.,]/g, "");
     if (/^\d{1,3}(,\d{3})+(\.\d*)?$/.test(text)) text = text.replace(/,/g, "");
     else if (/^\d{1,3}(\.\d{3})+,\d*$/.test(text)) text = text.replace(/\./g, "").replace(",", ".");
     else text = text.replace(",", ".");
     var match = /^(\d+)(?:\.(\d*))?$/.exec(text);
-    if (!match || (match[2] || "").length > digits) return null;
-    return Number(match[1] + (match[2] || "").padEnd(digits, "0"));
+    var places = own ? own.digits : digits;
+    if (!match || (match[2] || "").length > places) return null;
+    var minor = Number(match[1] + (match[2] || "").padEnd(places, "0"));
+    return own ? Math.floor(minor / Math.pow(10, places) / own.rate * Math.pow(10, digits) + 1e-6) : minor;
   }
 
   function left(ms) {
@@ -80,7 +96,8 @@
     return response.json();
   }
   async function load(query) {
-    var found = (await getJson(PUBLIC + query)).lots;
+    var answer = await getJson(PUBLIC + query), found = answer.lots;
+    convert(answer.convert);
     found.forEach(receive);
     return found;
   }
@@ -159,8 +176,8 @@
       var falling = lot.format === "FALLING", offer = lot.format === "OFFER", secret = offer || lot.format === "SEALED";
       panel.hidden = false;
       set("price-label", sold ? T.final : over ? T.ended_price : priceWord(lot));
+      set("max-label", (offer ? T.your_offer : secret ? T.your_sealed : T.your_max) + " (" + (own ? own.code : config.currency) + ")");
       if (secret) {
-        set("max-label", (offer ? T.your_offer : T.your_sealed) + " (" + config.currency + ")");
         set("place", offer ? T.send_offer : T.place);
         set("explain", offer ? T.offer_explain : T.sealed_explain);
       }
@@ -262,11 +279,15 @@
       }
     }
 
+    p("max").addEventListener("input", function () {
+      var amount = own && readAmount(p("max").value);
+      set("own", amount ? fill(T.own_currency, { amount: moneyFormat.format(amount / Math.pow(10, digits)) }) : "");
+    });
     p("form").addEventListener("submit", async function (event) {
       event.preventDefault();
       var amount = readAmount(p("max").value);
       if (amount === null) { fail({ error: "AMOUNT" }); p("max").focus(); return; }
-      if (await send("bid", { maxAmount: amount }, p("place"))) p("max").value = "";
+      if (await send("bid", { maxAmount: amount }, p("place"))) { p("max").value = ""; set("own", ""); }
     });
     var agreed; // the price on the button when it was first pressed
     p("buy").addEventListener("click", async function () {
@@ -313,8 +334,7 @@
     watch(id, draw);
   }
   async function startLive(root) {
-    var found = (await getJson(PUBLIC + "/live")).lots.slice(0, Number(root.dataset.limit) || 8);
-    found.forEach(receive);
+    var found = (await load("/live")).slice(0, Number(root.dataset.limit) || 8);
     var grid = part(root, "grid");
     grid.style.minHeight = "";
     part(root, "empty").hidden = found.length > 0;

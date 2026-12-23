@@ -15,6 +15,8 @@ export * from "./rateLimit.ts";
 export * from "./errors.ts";
 export * from "./integrations.ts";
 export * from "./bidRequest.ts";
+export * from "./discordBot.ts";
+export * from "./myBids.ts";
 export * from "./lifecycle.ts";
 export * from "./privacy.ts";
 export * from "./secrets.ts";

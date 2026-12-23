@@ -47,6 +47,8 @@ export const SETTINGS_FORM: FieldGroup[] = [
       details: "Bidders need your approval for lots at or above this price. Leave empty for never." },
     { path: "bidRateLimit.bids", label: "Bids allowed per bidder", kind: "int" },
     { path: "bidRateLimit.perSeconds", label: "Within", kind: "int", suffix: "seconds" },
+    { path: "shopperCurrency", label: "Let shoppers bid in their own currency", kind: "bool",
+      details: "For stores that sell in several currencies. Bids are kept, and invoices are sent, in your store's currency." },
     { path: "termsText", label: "Auction terms", kind: "longText",
       details: "Bidders accept these once, before their first bid." },
   ] },

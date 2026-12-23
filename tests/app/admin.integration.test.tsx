@@ -1,8 +1,10 @@
+import { generateKeyPairSync, sign } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getPlatformConfig, prisma, savePlatformConfig } from "@card-auctions/db";
+import { getDiscordBot, getPlatformConfig, placeBid, prisma, removeDiscordBot, savePlatformConfig } from "@card-auctions/db";
 import { DEFAULT_PLATFORM_CONFIG } from "@card-auctions/core";
 import { makeBidder, makeLiveAuction, key } from "../../packages/db/test/fixtures";
-import { placeBid } from "@card-auctions/db";
+import { LotReader } from "../../services/engine/src/lots";
+import { buildServer } from "../../services/engine/src/server";
 import { admin, newWorld, post, shopRow, show, world } from "./harness";
 
 vi.mock("../../app/shopify.server", () => ({
@@ -113,6 +115,49 @@ describe("auctions", () => {
     world.shop = owner;
     expect(await post(detail, { intent: "cancel" }, params)).toEqual({ ok: "Auction cancelled" });
     expect((await post(detail, { intent: "relist" }, params)).location).toMatch(/edit$/);
+  });
+});
+
+describe("Discord bot settings", () => {
+  // The only test that touches the one bot row all shops share.
+  it("registers the commands, hides the token, and lets only signed requests in", async () => {
+    world.plan = "PRO";
+    const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+    const hex = publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex");
+    const token = "bot-token.with.enough-characters-in-it";
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 401 }));
+    process.env.PLATFORM_ADMIN_SHOPS = world.shop;
+    const server = buildServer({ db: prisma, reader: new LotReader(prisma), hub: {} as never, statusTitle: "Test" });
+    const knock = (body: string, signature: string) => server.inject({
+      method: "POST", url: "/discord/interactions", payload: body,
+      headers: { "content-type": "application/json", "x-signature-ed25519": signature, "x-signature-timestamp": "1" },
+    });
+    try {
+      const form = { intent: "discordBot", applicationId: "123456789012345678", publicKey: hex, token };
+      expect(await post(platform, form)).toMatchObject({ error: expect.stringContaining("did not accept") });
+      expect(await getDiscordBot(prisma)).toBeNull();
+      fetchSpy.mockImplementation(async () => Response.json([]));
+      expect(await post(platform, form)).toHaveProperty("ok");
+      expect(await post(platform, { ...form, token: "" })).toHaveProperty("ok"); // keeps the stored one
+      expect(fetchSpy.mock.lastCall![1]!.headers).toMatchObject({ Authorization: `Bot ${token}` });
+      const page = await show(platform);
+      expect(page.html + JSON.stringify(page.data)).not.toContain(token);
+
+      const body = '{ "id": "1", "type": 1 }';
+      const good = sign(null, Buffer.from(`1${body}`), privateKey).toString("hex");
+      expect((await knock(body, good)).json()).toEqual({ type: 1 });
+      expect((await knock(`${body} `, good)).statusCode).toBe(401);
+      expect((await knock(body, "00")).statusCode).toBe(401);
+
+      expect((await show(settings)).html).toContain("/connect code:");
+      expect(await post(platform, { intent: "removeDiscordBot" })).toHaveProperty("ok");
+      expect((await knock(body, good)).statusCode).toBe(401);
+    } finally {
+      fetchSpy.mockRestore();
+      delete process.env.PLATFORM_ADMIN_SHOPS;
+      await removeDiscordBot(prisma);
+      await server.close();
+    }
   });
 });
 

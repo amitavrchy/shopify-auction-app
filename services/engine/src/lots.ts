@@ -1,3 +1,4 @@
+import { parseShopSettings } from "@card-auctions/core";
 import { publicLots } from "@card-auctions/db";
 import type { Auction, Db, PublicLotState } from "@card-auctions/db";
 
@@ -20,6 +21,19 @@ export class LotReader {
     if (this.#cache.size > MAX_ENTRIES) this.#cache.clear();
     for (const lot of lots) this.#cache.set(lot.id, { lot, shopDomain, at: Date.now() });
     return lots;
+  }
+
+  #convert = new Map<string, { on: boolean; at: number }>();
+  /** Whether this shop's pages also show amounts in the shopper's currency. */
+  async convert(shopDomain: string): Promise<boolean> {
+    const hit = this.#convert.get(shopDomain);
+    if (hit && Date.now() - hit.at < 10_000) return hit.on;
+    const shop = await this.#db.shop.findUnique({ where: { domain: shopDomain }, select: { settings: true } });
+    if (!shop) return false;
+    if (this.#convert.size > MAX_ENTRIES) this.#convert.clear();
+    const on = parseShopSettings(shop.settings).value.shopperCurrency;
+    this.#convert.set(shopDomain, { on, at: Date.now() });
+    return on;
   }
 
   async byIds(shopDomain: string, ids: string[]): Promise<PublicLotState[]> {

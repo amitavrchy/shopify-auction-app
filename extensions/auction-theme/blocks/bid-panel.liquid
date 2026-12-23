@@ -24,6 +24,7 @@
       <input id="ca-max-{{ block.id }}" data-ca="max" type="text" inputmode="decimal" autocomplete="off" aria-describedby="ca-help-{{ block.id }} ca-error-{{ block.id }}">
       <button type="submit" class="ca-button ca-button--main" data-ca="place">{{ 'bid.place' | t }}</button>
     </div>
+    <p class="ca-small" data-ca="own" role="status"></p>
     <p class="ca-small" id="ca-help-{{ block.id }}"><span data-ca="min"></span>. <span data-ca="explain">{{ 'bid.explain' | t }}</span></p>
     </div>
     <div data-ca="terms" hidden>

@@ -13,6 +13,7 @@ export async function customerData(db: Db, shopId: string, customerId: string) {
     },
   });
   if (!bidder) return null;
+  const discord = await db.discordLink.findUnique({ where: { bidderId: bidder.id } });
   return {
     customerId, publicName: bidder.handle, status: bidder.status, approvedForHighValueLots: bidder.approvedHighValue,
     termsAcceptedAt: bidder.termsAcceptedAt, outbidEmails: bidder.outbidEmails, firstSeenAt: bidder.createdAt,
@@ -26,6 +27,7 @@ export async function customerData(db: Db, shopId: string, customerId: string) {
     })),
     strikes: bidder.strikes.map((s) => ({ reason: s.reason, at: s.createdAt, clearedAt: s.clearedAt })),
     secondChanceOffers: bidder.offers.map((o) => ({ lot: o.auction.title, priceMinor: o.price, status: o.status, at: o.createdAt })),
+    discordUserId: discord?.userId ?? null,
     watching: bidder.watches.map((w) => w.auction.title),
   };
 }
@@ -39,6 +41,7 @@ export async function redactCustomer(db: Db, shopId: string, customerId: string)
     const bidder = await tx.bidder.findUnique({ where: { shopId_customerId: { shopId, customerId } } });
     if (!bidder) return false;
     await tx.watch.deleteMany({ where: { bidderId: bidder.id } });
+    await tx.discordLink.deleteMany({ where: { bidderId: bidder.id } });
     await tx.bidder.update({
       where: { id: bidder.id },
       data: { customerId: `redacted:${bidder.id}`, handle: "removed bidder", outbidEmails: false },
@@ -68,6 +71,8 @@ export async function redactShop(db: Db, domain: string): Promise<void> {
     await tx.bid.deleteMany({ where: { auction: { shopId } } });
     await tx.auction.deleteMany({ where: { shopId } });
     await tx.event.deleteMany({ where: { shopId } });
+    await tx.discordLink.deleteMany({ where: { shopId } });
+    await tx.discordServer.deleteMany({ where: { shopId } });
     await tx.apiKey.deleteMany({ where: { shopId } });
     await tx.webhookEndpoint.deleteMany({ where: { shopId } });
     await tx.incrementTable.deleteMany({ where: { shopId } });

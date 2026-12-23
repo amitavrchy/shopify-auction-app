@@ -4,7 +4,7 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { DEFAULT_INCREMENTS, isDiscordWebhook, parseDecimal, toDecimal } from "@card-auctions/core";
 import type { IncrementTable } from "@card-auctions/core";
 import {
-  decrypt, deleteIncrementTable, encrypt, prisma, RuleError, saveIncrementTable, saveShopSettings,
+  decrypt, deleteIncrementTable, encrypt, getDiscordBot, prisma, RuleError, saveIncrementTable, saveShopSettings, shortCode,
 } from "@card-auctions/db";
 import { ActionForm, FieldGroups, flag, Result } from "../components/ui";
 import { act, brand, failed, requireAdmin } from "../lib/admin.server";
@@ -27,9 +27,15 @@ function readSteps(text: string, currency: string): IncrementTable {
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { ctx, shop } = await requireAdmin(request);
   const { discordWebhookUrl, ...settings } = ctx.settings;
+  const bot = await getDiscordBot(prisma);
   const tables = await prisma.incrementTable.findMany({ where: { shopId: shop.id }, orderBy: { name: "asc" } });
   return {
     brand: brand(ctx), settings,
+    bot: bot && ctx.can("DISCORD") ? {
+      invite: `https://discord.com/oauth2/authorize?client_id=${bot.applicationId}&scope=applications.commands`,
+      command: `/connect code:${shortCode("discord-shop", shop.id)}`,
+      servers: await prisma.discordServer.count({ where: { shopId: shop.id } }),
+    } : null,
     // The address is a secret: the page only learns whether there is one.
     discord: { allowed: ctx.can("DISCORD"), connected: discordWebhookUrl !== null },
     standard: stepsText(DEFAULT_INCREMENTS, shop.currency),
@@ -86,6 +92,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       case "discordRemove":
         await save({ discordWebhookUrl: null });
         return "Discord disconnected";
+      case "disconnectServers":
+        await prisma.discordServer.deleteMany({ where: { shopId: shop.id } });
+        return "Discord servers disconnected";
       default:
         throw new RuleError("INVALID", "Unknown action.");
     }
@@ -93,7 +102,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 };
 
 export default function Settings() {
-  const { settings, brand, tables, standard, discord } = useLoaderData<typeof loader>();
+  const { settings, brand, tables, standard, discord, bot } = useLoaderData<typeof loader>();
   const result = useActionData<ActionResult>();
   const busy = useNavigation().state !== "idle";
   const stepsHelp = `One step per line: from this price, bids go up by this amount (${brand.currency}). The first line starts at 0.`;
@@ -148,6 +157,19 @@ export default function Settings() {
             </s-stack>
           ) : <s-link href="/app/billing">See which plan includes Discord alerts</s-link>}
         </s-section>
+        {bot ? (
+          <s-section heading="Bidding from Discord">
+            <s-stack gap="base">
+              <s-paragraph>
+                Members of your server see open auctions and bid with commands. They connect their account once, with a code from My bids.
+                {bot.servers ? ` Connected servers: ${bot.servers}.` : ""}
+              </s-paragraph>
+              <s-paragraph>1. <s-link href={bot.invite} target="_blank">Add the bot to your server</s-link></s-paragraph>
+              <s-paragraph>2. Send this in your server within 15 minutes: <s-text type="strong">{bot.command}</s-text></s-paragraph>
+              {bot.servers ? <ActionForm intent="disconnectServers" button="Disconnect" tone="critical" confirm="Members can no longer bid from Discord." /> : null}
+            </s-stack>
+          </s-section>
+        ) : null}
       </s-stack>
     </s-page>
   );

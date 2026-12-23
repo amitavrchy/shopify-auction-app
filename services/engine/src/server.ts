@@ -3,6 +3,7 @@ import type { FastifyReply } from "fastify";
 import { hidesBids } from "@card-auctions/core";
 import type { Db } from "@card-auctions/db";
 import { registerApi } from "./api.ts";
+import { registerDiscordBot } from "./discordBot.ts";
 import { LotReader } from "./lots.ts";
 import type { SseHub } from "./sse.ts";
 import { isHealthy, statusHtml, statusReport } from "./status.ts";
@@ -39,7 +40,7 @@ export function buildServer(deps: {
         ? await reader.byIds(request.params.shop, ids)
         : await reader.byHandles(request.params.shop, handles);
       reply.header("Cache-Control", "public, max-age=1");
-      return { serverTime: new Date().toISOString(), lots };
+      return { serverTime: new Date().toISOString(), convert: await reader.convert(request.params.shop), lots };
     },
   );
 
@@ -49,7 +50,7 @@ export function buildServer(deps: {
       orderBy: { endsAt: "asc" }, take: MAX_IDS, select: { id: true },
     });
     const lots = await reader.byIds(request.params.shop, rows.map((r) => r.id));
-    return { serverTime: new Date().toISOString(), lots };
+    return { serverTime: new Date().toISOString(), convert: await reader.convert(request.params.shop), lots };
   });
 
   app.get<{ Params: { shop: string; id: string } }>("/public/:shop/lots/:id", async (request, reply) => {
@@ -106,6 +107,7 @@ export function buildServer(deps: {
   );
 
   registerApi(app, db);
+  registerDiscordBot(app, db);
 
   app.get("/health", async (_request, reply) => {
     const ok = await isHealthy(db).catch(() => false);

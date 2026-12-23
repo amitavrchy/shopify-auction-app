@@ -1,0 +1,11 @@
+{
+  "name": "My bids",
+  "description": "Bids, wins and invoices of a customer, inside their account.",
+  "title": "My bids",
+  "empty": "You have not bid on anything yet.",
+  "browse": "See auctions",
+  "failed": "Your bids could not be loaded.",
+  "retry": "Try again",
+  "loading": "Loading your bids",
+  "all": "Bid, stop watching or pay early in the shop"
+}

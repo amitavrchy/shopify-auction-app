@@ -14,6 +14,7 @@ const route = {
   catalog: await import("../../app/routes/proxy._index"), me: await import("../../app/routes/proxy.me"),
   event: await import("../../app/routes/proxy.event.$id"), offer: await import("../../app/routes/proxy.offer.$token"),
   unsubscribe: await import("../../app/routes/proxy.unsubscribe"),
+  account: await import("../../app/routes/api.my-bids"),
 };
 const hooks = {
   "orders/paid": await import("../../app/routes/webhooks.orders.paid"),
@@ -63,7 +64,7 @@ async function hook(topic: keyof typeof hooks, payload: object, signWith = secre
 }
 let customers = 1000;
 const customer = async (data: object = {}) => {
-  const id = `${Date.now()}${customers++}`;
+  const id = `${Date.now() + customers++}`; // real IDs also fit in a JavaScript number
   return { id, bidder: await makeBidder(shop.id, { customerId: `gid://shopify/Customer/${id}`, ...data }) };
 };
 const bidOn = (auctionId: string, maxAmount: number, as: string | null, idempotencyKey = key()) =>
@@ -162,6 +163,27 @@ describe("app proxy", () => {
     const world = makeWorld(shop.id);
     await world.run();
     expect((await call(route.me, { as: a.id })).html).toMatch(/To pay<\/h2>[\s\S]*Mewtwo[\s\S]*Pay invoice/);
+  });
+
+  it("gives the page in customer accounts the same bids, for the customer in Shopify's token", async () => {
+    const a = await customer();
+    const lot = await makeLiveAuction(shop.id, { title: "Snorlax" });
+    await bidOn(lot.id, 2_000, a.id);
+    const ask = async (claims: object, signWith = secret, method = "GET") => {
+      const now = Math.floor(Date.now() / 1000);
+      const encode = (value: object) => Buffer.from(JSON.stringify(value)).toString("base64url");
+      const head = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({ dest: shop.domain, aud: "test-key", exp: now + 60, nbf: now - 5, iat: now - 5, jti: key(), ...claims })}`;
+      const token = `${head}.${createHmac("sha256", signWith).update(head).digest("base64url")}`;
+      const request = new Request("https://app.example/api/my-bids", { method, headers: { Origin: "null", ...(method === "GET" ? { Authorization: `Bearer ${token}` } : {}) } });
+      return (route.account.loader({ request, params: {}, context: {} } as never) as Promise<Response>).catch((e) => { if (e instanceof Response) return e; throw e; });
+    };
+    const answer = await ask({ sub: `gid://shopify/Customer/${a.id}` });
+    expect(answer.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(await answer.json()).toMatchObject({ notice: null, sections: [{ heading: "Leading", rows: [{ title: "Snorlax", text: expect.stringContaining("your max $20.00") }] }] });
+    expect(await (await ask({ sub: "gid://shopify/Customer/404404" })).json()).toMatchObject({ sections: [] });
+    expect((await ask({})).status).toBe(403);
+    expect((await ask({ sub: `gid://shopify/Customer/${a.id}` }, "wrong")).status).toBe(401);
+    expect((await ask({}, secret, "OPTIONS")).status).toBe(204);
   });
 
   it("lets only the right customer answer an offer", async () => {

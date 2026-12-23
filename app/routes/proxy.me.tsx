@@ -1,7 +1,8 @@
 import type { LoaderFunctionArgs } from "react-router";
 import { hidesBids, priceNow } from "@card-auctions/core";
-import { linkToken, prisma } from "@card-auctions/db";
+import { getDiscordBot, linkToken, myBids, prisma, shortCode } from "@card-auctions/db";
 import { button, esc, formatter, link, page, priceLabel } from "../lib/pages.server";
+import { invoiceText } from "../lib/myBids.server";
 import { requireShopper } from "../lib/shopper.server";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -14,23 +15,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   if (!bidder) return liquid(page(ctx, "My bids", none));
 
   const bidderId = bidder.id;
-  const [active, watched, invoices, offers, strikes] = await Promise.all([
-    prisma.auction.findMany({
-      where: { shopId: shop.id, status: "LIVE", bids: { some: { bidderId, retractedAt: null } } }, orderBy: { endsAt: "asc" }, take: 100,
-      include: { bids: { where: { bidderId, retractedAt: null }, orderBy: { maxAmount: "desc" }, take: 1 } },
-    }),
-    prisma.auction.findMany({
-      where: { shopId: shop.id, status: { in: ["SCHEDULED", "LIVE"] }, watches: { some: { bidderId } } }, orderBy: { endsAt: "asc" }, take: 100,
-    }),
-    prisma.settlement.findMany({
-      where: { bidderId, status: { not: "CANCELLED" } }, orderBy: { createdAt: "desc" }, take: 50,
-      include: { items: { include: { auction: { select: { title: true, productHandle: true } } } } },
-    }),
-    prisma.secondChanceOffer.findMany({
-      where: { bidderId, status: "OFFERED", expiresAt: { gt: new Date() } }, include: { auction: { select: { title: true } } },
-    }),
-    prisma.strike.findMany({ where: { bidderId, clearedAt: null }, orderBy: { createdAt: "desc" } }),
-  ]);
+  const { active, watched, invoices, offers, strikes } = await myBids(prisma, shop.id, bidderId);
   const rows = (items: string[]) => `<ul class="ca-rows">${items.join("")}</ul>`;
   const lot = (l: { title: string; productHandle: string }) => `<a href="/products/${esc(l.productHandle)}" class="ca-link">${esc(l.title)}</a>`;
   const hidden = active.filter((a) => hidesBids(a.format));
@@ -44,12 +29,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     link(a.leaderBidderId === bidderId ? "View" : "Bid again", `/products/${a.productHandle}`)}</li>`;
   const invoiceRow = (s: (typeof invoices)[number]) => {
     const total = s.total || s.items.reduce((sum, i) => sum + i.price, 0);
-    const state = {
-      COLLECTING: `Invoice comes ${when(s.collectUntil)}. Lots you win before then are added, so you pay shipping once.`,
-      INVOICING: "Your invoice is being made. Reload in a minute.",
-      INVOICED: s.dueAt ? `Pay by ${when(s.dueAt)}` : "Waiting for payment",
-      PAID: s.paidAt ? `Paid ${when(s.paidAt)}` : "Paid", LAPSED: "Not paid in time", CANCELLED: "",
-    }[s.status];
+    const state = invoiceText(s, when);
     const action = s.status === "COLLECTING"
       ? button("Pay now", "/apps/auction/pay-now", { done: "Your invoice is being made. You get it by email in a minute." })
       : s.status === "INVOICED" && s.invoiceUrl ? link("Pay invoice", s.invoiceUrl) : "";
@@ -75,5 +55,10 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       ctx.settings.strikeWindowMonths} months stop you from bidding.</p>${rows(strikes.map((s) => `<li><div>${esc(s.reason)}</div><span>${
       esc(when(s.createdAt))}</span></li>`))}` : "",
   ].join("");
-  return liquid(page(ctx, "My bids", body || none));
+  const bot = ctx.can("DISCORD") && await prisma.discordServer.count({ where: { shopId: shop.id } }) > 0 && await getDiscordBot(prisma);
+  const linked = bot ? await prisma.discordLink.count({ where: { bidderId } }) > 0 : false;
+  const discord = bot ? `<h2>Bid from Discord</h2><p>${linked ? "Your Discord account is connected. To connect another one," : "To connect your Discord account,"} send this
+    in the shop's Discord server within 15 minutes. Keep it to yourself: whoever sends it can bid as you.</p><p><code>/link code:${
+    shortCode("discord-bidder", bidderId)}</code></p>` : "";
+  return liquid(page(ctx, "My bids", (body || none) + discord));
 };

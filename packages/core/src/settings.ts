@@ -25,6 +25,8 @@ export type ShopSettings = {
   defaultIncrementTableId: string | null;
   discordWebhookUrl: string | null;
   discordEvents: { live: boolean; endingSoon: boolean; sold: boolean };
+  /** Show amounts in the shopper's currency too, and let them type bids in it. */
+  shopperCurrency: boolean;
   termsText: string;
   senderName: string;
 };
@@ -51,6 +53,7 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   defaultIncrementTableId: null,
   discordWebhookUrl: null,
   discordEvents: { live: true, endingSoon: true, sold: true },
+  shopperCurrency: false,
   termsText:
     "A bid is a binding offer to buy. If you win, you agree to pay the invoice before its deadline. Unpaid wins can lead to your account being blocked from bidding.",
   senderName: "",
@@ -171,6 +174,7 @@ export function parseShopSettings(input: unknown): Parsed<ShopSettings> {
       endingSoon: r.bool(discord, "endingSoon", d.discordEvents.endingSoon, "discordEvents.endingSoon"),
       sold: r.bool(discord, "sold", d.discordEvents.sold, "discordEvents.sold"),
     },
+    shopperCurrency: r.bool(s, "shopperCurrency", d.shopperCurrency),
     termsText: r.text(s, "termsText", 10_000, d.termsText),
     senderName: r.text(s, "senderName", 100, d.senderName),
   };

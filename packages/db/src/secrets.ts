@@ -35,3 +35,18 @@ export function verifyLinkToken(purpose: "offer" | "unsubscribe", id: string, to
   const given = Buffer.from(token);
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
+
+/** A code somebody carries from one place to another by hand. It stops working after 15 minutes. */
+export function shortCode(purpose: "discord-shop" | "discord-bidder", id: string, now = Date.now()): string {
+  const body = `${id}.${Math.floor(now / 1000) + 900}`;
+  return `${body}.${codeSignature(purpose, body)}`;
+}
+export function readShortCode(purpose: "discord-shop" | "discord-bidder", code: string, now = Date.now()): string | null {
+  const [, body, id, until, signature] = /^(([\w-]+)\.(\d+))\.([\w-]+)$/.exec(code.trim()) ?? [];
+  if (!body || Number(until) * 1000 < now) return null;
+  const expected = Buffer.from(codeSignature(purpose, body));
+  const given = Buffer.from(signature);
+  return expected.length === given.length && timingSafeEqual(expected, given) ? id : null;
+}
+const codeSignature = (purpose: string, body: string) =>
+  createHmac("sha256", masterKey()).update(`${purpose}:${body}`).digest("base64url").slice(0, 32);

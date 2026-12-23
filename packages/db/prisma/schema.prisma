@@ -433,7 +433,26 @@ model Incident {
   resolvedAt DateTime? @db.Timestamptz(3)
 }
 
-// One row ("platform"): plan prices, fees, caps and limits, edited by the app owner.
+// A Discord server whose members can bid in this shop.
+model DiscordServer {
+  id        String   @id // guild ID
+  shopId    String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([shopId])
+}
+
+// Which customer of a shop a Discord user is.
+model DiscordLink {
+  userId    String
+  shopId    String
+  bidderId  String   @unique
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([userId, shopId])
+}
+
+// Rows: "platform" (plan prices, fees, caps and limits) and "discord" (the bot), edited by the app owner.
 model PlatformSetting {
   id        String   @id
   value     Json

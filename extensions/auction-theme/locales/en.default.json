@@ -15,6 +15,7 @@
     "reserve_met": "Reserve met",
     "reserve_not_met": "Reserve not met",
     "your_max": "Your maximum bid",
+    "own_currency": "That is a bid of [amount], the amount you agree to. The rate at payment can differ.",
     "min": "Enter [amount] or more",
     "explain": "We bid for you only as high as needed, up to your maximum.",
     "place": "Place bid",
