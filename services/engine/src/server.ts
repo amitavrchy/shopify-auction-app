@@ -8,7 +8,8 @@ import { LotReader } from "./lots.ts";
 import type { SseHub } from "./sse.ts";
 import { isHealthy, statusHtml, statusReport } from "./status.ts";
 
-const SHOP = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/;
+/** A myshopify.com name, or the host of a WooCommerce store. */
+const SHOP = /^[a-z0-9][a-z0-9.-]{0,250}(:\d{1,5})?$/;
 const MAX_IDS = 50;
 
 function list(value: unknown): string[] {

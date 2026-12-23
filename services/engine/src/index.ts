@@ -13,6 +13,7 @@ import { buildServer } from "./server.ts";
 import { createShopifyApi } from "./shopify/api.ts";
 import { createGraphQL } from "./shopify/transport.ts";
 import { SseHub } from "./sse.ts";
+import { createStoreApi } from "./woo/api.ts";
 import { beat, recordDowntime, watchCloseLag } from "./status.ts";
 
 const { env } = process;
@@ -24,10 +25,10 @@ if (!env.SHOPIFY_API_KEY || !env.SHOPIFY_API_SECRET) {
 }
 const handlers = createHandlers({
   db: prisma,
-  shopify: createShopifyApi(createGraphQL({
+  shopify: createStoreApi(prisma, createShopifyApi(createGraphQL({
     db: prisma, apiVersion: env.SHOPIFY_API_VERSION || "2026-10",
     apiKey: env.SHOPIFY_API_KEY ?? "", apiSecret: env.SHOPIFY_API_SECRET ?? "",
-  })),
+  })), createWebhookSender({ allowPrivate: env.ALLOW_PRIVATE_WEBHOOKS === "true", timeoutMs: 20_000 })),
   sendEmail: createEmailSender(env),
   postDiscord,
   sendWebhook: createWebhookSender({ allowPrivate: env.ALLOW_PRIVATE_WEBHOOKS === "true" }),

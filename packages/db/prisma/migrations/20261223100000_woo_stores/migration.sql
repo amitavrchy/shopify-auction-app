@@ -1,0 +1,8 @@
+CREATE TABLE "WooStore" (
+    "shopId" TEXT NOT NULL,
+    "url" TEXT NOT NULL,
+    "key" TEXT NOT NULL,
+    "createdAt" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "WooStore_pkey" PRIMARY KEY ("shopId")
+);
+ALTER TABLE "WooStore" ADD CONSTRAINT "WooStore_shopId_fkey" FOREIGN KEY ("shopId") REFERENCES "Shop"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

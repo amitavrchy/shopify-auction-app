@@ -28,7 +28,7 @@ export async function cancelPaidOrder(db: Db, shopId: string, orderId: string): 
     if (await tx.incident.findUnique({ where: { id } })) return;
     await tx.incident.create({ data: {
       id, shopId, kind: "ORDER_CANCELLED",
-      detail: `The order for auction invoice ${settlement.draftOrderName ?? settlement.id} was cancelled in Shopify. Its lots can be relisted.`,
+      detail: `The order for auction invoice ${settlement.draftOrderName ?? settlement.id} was cancelled. Its lots can be relisted.`,
     } });
     await enqueue(tx, [{ shopId, type: "EMAIL_MERCHANT_INCIDENT", payload: { incidentId: id }, key: id }]);
   });

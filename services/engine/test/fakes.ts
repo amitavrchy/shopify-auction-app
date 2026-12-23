@@ -76,5 +76,5 @@ export function makeWorld(shopId: string) {
     }
   }
   const subjects = (to?: string) => emails.filter((e) => !to || e.to.startsWith(to)).map((e) => e.subject);
-  return { drafts, states, details, published, emails, posts, usage, hooks, problems, run, subjects, handlers };
+  return { shopify, drafts, states, details, published, emails, posts, usage, hooks, problems, run, subjects, handlers };
 }

@@ -77,6 +77,7 @@ export async function redactShop(db: Db, domain: string): Promise<void> {
     await tx.webhookEndpoint.deleteMany({ where: { shopId } });
     await tx.incrementTable.deleteMany({ where: { shopId } });
     await tx.bidder.deleteMany({ where: { shopId } });
+    await tx.wooStore.deleteMany({ where: { shopId } });
     await tx.shop.delete({ where: { id: shopId } });
   }, { maxWait: 10_000, timeout: 60_000 });
 }

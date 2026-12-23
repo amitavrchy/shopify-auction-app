@@ -102,7 +102,9 @@ it("answers public reads, and keeps shops apart", async () => {
 
   expect((await get(`/public/${shop.domain}/lots`)).status).toBe(400);
   expect((await get(`/public/${shop.domain}/lots?ids=${Array.from({ length: 51 }, (_, i) => i)}`)).status).toBe(400);
-  expect((await get("/public/evil.example.com/lots?ids=x")).status).toBe(400);
+  // Any host may be a WooCommerce store; one we do not know sees nothing of other shops.
+  expect(await get(`/public/unknown.example.com/lots?ids=${lot.id}`)).toMatchObject({ status: 200, body: { lots: [] } });
+  for (const name of ["-x.example", "a_b.example", "x%20y", "x%2Fy", "x:port"]) expect((await get(`/public/${name}/lots?ids=x`)).status, name).toBe(400);
 });
 
 it("reports health and status", async () => {

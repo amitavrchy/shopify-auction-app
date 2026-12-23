@@ -127,6 +127,16 @@ model Shop {
   auctions        Auction[]
   events          Event[]
   bidders         Bidder[]
+  woo             WooStore?
+}
+
+// A WooCommerce store. Its plugin talks to us with one key; our calls to the plugin are signed with the same key.
+model WooStore {
+  shopId    String   @id
+  shop      Shop     @relation(fields: [shopId], references: [id])
+  url       String // https://cards.example.com
+  key       String // encrypted
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
 }
 
 model Event {

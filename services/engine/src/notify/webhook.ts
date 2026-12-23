@@ -5,8 +5,10 @@ import { request } from "node:https";
 import { request as plainRequest } from "node:http";
 import { BlockList, isIP } from "node:net";
 
-export type SendWebhook = (url: string, secret: string, body: string) => Promise<void>;
-const TIMEOUT_MS = 5_000;
+/** Resolves with the answer's body; anything but 2xx rejects. */
+export type PostSigned = (url: string, secret: string, body: string) => Promise<string>;
+export type SendWebhook = (url: string, secret: string, body: string) => Promise<unknown>;
+const MAX_ANSWER = 1_000_000;
 
 /** Addresses inside a network. A shop must not be able to make our server call them. */
 const inside = new BlockList();
@@ -30,7 +32,7 @@ export function signature(secret: string, body: string, t = Math.floor(Date.now(
 }
 
 /** `allowPrivate` (plain http and local addresses) is for development only. */
-export function createWebhookSender({ allowPrivate = false } = {}): SendWebhook {
+export function createWebhookSender({ allowPrivate = false, timeoutMs = 5_000 } = {}): PostSigned {
   return (address, secret, body) => new Promise((resolve, reject) => {
     const url = new URL(address);
     const plain = url.protocol === "http:";
@@ -39,7 +41,7 @@ export function createWebhookSender({ allowPrivate = false } = {}): SendWebhook 
     if (!allowPrivate && isIP(literal) && !isPublicAddress(literal)) return reject(new Error("The address is not public"));
     // Redirects are not followed, and the address is checked at the moment of connecting.
     const call = (plain ? plainRequest : request)(url, {
-      method: "POST", signal: AbortSignal.timeout(TIMEOUT_MS),
+      method: "POST", signal: AbortSignal.timeout(timeoutMs),
       headers: {
         "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body), "User-Agent": "CardAuctions/1",
         "Card-Auctions-Signature": signature(secret, body),
@@ -52,12 +54,20 @@ export function createWebhookSender({ allowPrivate = false } = {}): SendWebhook 
         done(null, all[0].address, all[0].family);
       }),
     }, (response) => {
-      response.resume();
       const code = response.statusCode ?? 0;
-      if (code >= 200 && code < 300) resolve();
-      else reject(new Error(`The server answered HTTP ${code}`));
+      let text = "";
+      response.setEncoding("utf8");
+      response.on("data", (part: string) => {
+        text += part;
+        if (text.length > MAX_ANSWER) call.destroy(new Error("The answer is too long"));
+      });
+      response.on("end", () => {
+        if (code >= 200 && code < 300) resolve(text);
+        else reject(new Error(`The server answered HTTP ${code}`));
+      });
+      response.on("error", reject);
     });
-    call.on("error", (error) => reject(error.name === "TimeoutError" || error.name === "AbortError" ? new Error("No answer within 5 seconds") : error));
+    call.on("error", (error) => reject(error.name === "TimeoutError" || error.name === "AbortError" ? new Error(`No answer within ${timeoutMs / 1000} seconds`) : error));
     call.end(body);
   });
 }
