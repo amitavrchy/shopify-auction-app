@@ -1,74 +1,46 @@
-# Card Auctions — Shopify Auction App
+# Card Auctions
 
-The official Shopify React Router TypeScript template, prepared for the
-auction architecture in `BUILD_SPEC.md`. This is **Phase 1 only**; no
-auction features, payments or production deployment have been implemented.
+Timed auctions for trading card, comic and collectibles shops, on their own Shopify store. A smaller version
+runs on WooCommerce through a plugin. What it does and why is in [BUILD_SPEC.md](BUILD_SPEC.md); what is built,
+tested and still open is in [docs/STATUS.md](docs/STATUS.md).
 
-## Requirements
+## Run it on your computer
 
-- Node.js **22.20+ (22 LTS) or 24.5+** (official template requirement)
-- npm, Git and Docker Desktop
-- Shopify CLI, a Shopify Partner/developer account, and an approved development store
-
-## Start on your Mac
-
-Open the extracted `shopify-auction-app` folder in Codex. If you saved the
-ZIP in Downloads, extract it and move the entire project folder into
-`~/Desktop/Project`.
-
-From inside the project folder, run `bash scripts/setup-local.sh` to
-perform the local setup and tests, or run the following individually:
+You need Node.js 22.20+ (or 24.5+), PostgreSQL 16, and the Shopify CLI for anything inside Shopify.
 
 ```bash
 npm ci
-cp .env.example .env  # only if .env does not already exist
-docker compose up -d --wait
-npm run setup
-npm run lint
-npm run typecheck
-npm test
-npm run test:integration
-npm run build
+cp .env.example .env       # then fill in DATABASE_URL and ENCRYPTION_KEY
+npm run setup              # database client and tables
+npm test                   # rules; no database needed
+npm run test:integration   # needs DATABASE_URL; use a database of its own
+npm run dev                # the app, through the Shopify CLI
+npm run dev:engine         # the engine, in a second terminal
 ```
 
-Install Shopify CLI if it is not already installed (this changes your local
-machine):
+`docker compose up -d --wait` gives you a PostgreSQL 16 that matches `.env.example`.
 
-```bash
-npm install -g @shopify/cli
-shopify auth login
-```
+## Parts
 
-Only when you are ready to authorize app linking, run:
+| Folder | What it is |
+| --- | --- |
+| `packages/core` | Bid rules, plans, settings, money. No database, no network. |
+| `packages/db` | Database schema and every change to it: bids, closing, invoices, privacy. |
+| `services/engine` | The always-on service: closes lots, sends emails and invoices, streams live prices, public API, Discord bot. |
+| `app` | The Shopify admin app, the storefront's signed pages, and Shopify's webhooks. |
+| `extensions` | Theme blocks, the checkout guard, and "My bids" in customer accounts. |
+| `integrations/woocommerce` | The WooCommerce plugin. |
 
-```bash
-npm run config:link
-npm run dev
-```
+## Guides
 
-Select your approved app/development store and follow the Shopify CLI
-instructions. The CLI will write your actual client ID and tunnel URL.
-Keep actual Shopify credentials in `.env`, never Git. The application's
-authentication flow must be tested in the Shopify admin.
+- [docs/SETUP.md](docs/SETUP.md): linking the Shopify app, email, Discord bot, WooCommerce stores
+- [docs/OPERATIONS.md](docs/OPERATIONS.md): hosting, monitoring, load test
+- [docs/API.md](docs/API.md): bidding API and webhooks, for shops' developers
+- [tests/e2e/checklist.md](tests/e2e/checklist.md): what to try by hand on a development store
+- [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md) and [docs/APP_STORE_LISTING.md](docs/APP_STORE_LISTING.md): drafts to finish before launch
 
-## Layout and next checkpoints
+Prices, fees, usage caps, limits and which plan has which feature are changed in the app itself, on the
+**App owner** page. Only the stores named in `PLATFORM_ADMIN_SHOPS` see it.
 
-- `app/`: Shopify embedded admin and template authentication.
-- `packages/db/`: shared Prisma schema and client; only the Session model now.
-- `packages/core/`: reserved for pure bid rules (Phase 2).
-- `services/engine/`: reserved for Fastify bid engine (Phase 4).
-- `extensions/`: generated when phases 6 and 8 reach the Shopify CLI.
-- `tests/`: scaffold checks and manual development store checklist.
-
-`shopify.app.toml` deliberately requests only the read-products scope in
-this scaffold. Configure additional scopes, proxy, app-owned metafields,
-and subscriptions when their implementations are ready.
-
-The GitHub Actions workflow runs with PostgreSQL 16. No deployment
-workflow is included. Do not start Phase 2 until Phase 1's Shopify dev-store
-and CI checkpoint is verified and approved. See `docs/PHASE_1_STATUS.md`
-for the checks completed in the preparation environment.
-
-Upstream: Shopify/shopify-app-template-react-router, commit
-`df65c99bdf385f3e091da6a01bc5b2c79997ff4e`. The original template README
-and license are retained.
+Built on Shopify's React Router template, commit `df65c99bdf385f3e091da6a01bc5b2c79997ff4e`; its
+[README](docs/SHOPIFY_TEMPLATE_README.md) and license are kept.

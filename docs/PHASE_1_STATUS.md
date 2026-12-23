@@ -1,5 +1,7 @@
 # Phase 1 — preparation status
 
+> Kept for history. The current state is in [STATUS.md](STATUS.md).
+
 Prepared 2026-12-23 from the official Shopify React Router template,
 commit df65c99bdf385f3e091da6a01bc5b2c79997ff4e.
 
