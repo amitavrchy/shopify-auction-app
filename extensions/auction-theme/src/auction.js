@@ -4,8 +4,15 @@ var CA_PANEL = 1;
 var CA_LIVE = 1;
 var CA_CARDS = 1;
 var CA_BADGES = 1;
+var CA_ONCE = 1;
 (function () {
   "use strict";
+  // Combined WooCommerce builds load this file once. Shopify blocks each ship a
+  // different feature set, so they must boot independently.
+  if (CA_ONCE) {
+    if (window.CardAuctions) return;
+    window.CardAuctions = true;
+  }
 
   function boot() {
   var node = document.querySelector("[data-ca-config]");

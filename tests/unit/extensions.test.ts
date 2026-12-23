@@ -25,5 +25,7 @@ describe("Shopify extension build inputs", () => {
     expect(rootFile("extensions/auction-theme/blocks/live-auctions.liquid")).toContain('"javascript": "live-auctions.js"');
     expect(rootFile("extensions/auction-theme/blocks/auction-embed.liquid")).toContain('"javascript": "auction-embed.js"');
     expect(Buffer.byteLength(minifyAuction())).toBeGreaterThan(0);
+    expect(minifyAuction()).toContain("CardAuctions");
+    expect(readFileSync(new URL("../../extensions/auction-theme/assets/bid-panel.js", import.meta.url), "utf8")).not.toContain("CardAuctions");
   });
 });
