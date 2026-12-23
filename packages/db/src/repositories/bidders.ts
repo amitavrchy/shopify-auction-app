@@ -37,3 +37,10 @@ export function checkEligibility(
   if ((auction.requiresApproval || highValue) && !bidder.approvedHighValue) return "APPROVAL_REQUIRED";
   return null;
 }
+
+export type BidderChange = { status: "ACTIVE" | "BLOCKED" } | { approvedHighValue: boolean };
+
+export async function changeBidder(tx: Tx, shopId: string, bidderId: string, change: BidderChange): Promise<boolean> {
+  const { count } = await tx.bidder.updateMany({ where: { id: bidderId, shopId }, data: change });
+  return count > 0;
+}

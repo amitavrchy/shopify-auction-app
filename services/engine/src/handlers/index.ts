@@ -1,4 +1,4 @@
-import { currencyDigits, formatMoney, settlementTotals, usageFee } from "@card-auctions/core";
+import { currencyDigits, feeBps, formatMoney, settlementTotals, usageFee } from "@card-auctions/core";
 import {
   decrypt, getShopContext, lapseSettlement, linkToken, markInvoiced, markPaid, settleWin,
 } from "@card-auctions/db";
@@ -106,7 +106,20 @@ export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }:
 
   const handlers: Record<JobType, Handler> = {
     SET_LOT_METAFIELD: withAuction(async (ctx, a) => {
-      await shopify.setLotState(ctx.shop.domain, a.productId, await lotState(a.shopId, a.productId));
+      const state = await lotState(a.shopId, a.productId);
+      const details = state && state.status !== "ENDED"
+        ? await db.lotDetails.findUnique({ where: { auctionId: state.auctionId } }) : null;
+      await shopify.setLotState(ctx.shop.domain, a.productId, state, Object.fromEntries(
+        Object.entries({
+          grader: details?.grader, grade: details?.grade, cert_number: details?.certNumber, condition: details?.condition,
+          year: details?.year, set_name: details?.setName, card_number: details?.cardNumber,
+        }).filter((e): e is [string, string] => !!e[1]),
+      ));
+      // Only now, with the checkout guard in place, may shoppers see an imported product.
+      if (state && a.publishProduct) {
+        await shopify.publishToOnlineStore(ctx.shop.domain, a.productId);
+        await db.auction.update({ where: { id: a.id }, data: { publishProduct: false } });
+      }
     }),
     SETTLE_WIN: (job) => settleWin(db, String(payloadOf(job).auctionId)),
 
@@ -161,11 +174,11 @@ export function createHandlers({ db, shopify, sendEmail, postDiscord, usdRate }:
     USAGE_RECORD: withSettlement(async (ctx, s) => {
       const { shop, platform } = ctx;
       if (s.usageRecordId || !shop.usageLineItemId) return;
-      const fee = usageFee(shop.plan, s.items.reduce((sum, i) => sum + i.price, 0), platform);
+      const fee = usageFee(shop.plan, s.items.reduce((sum, i) => sum + i.price, 0), platform, shop.agreedFeeBps);
       const rate = await usdRate(s.currency);
       const usdMinor = Math.round((fee / 10 ** currencyDigits(s.currency)) * rate * 100);
       if (usdMinor === 0) return;
-      const percent = platform.plans[shop.plan].usageFeeBps / 100;
+      const percent = feeBps(shop.plan, platform, shop.agreedFeeBps) / 100;
       try {
         const usageRecordId = await shopify.createUsageRecord(shop.domain, {
           lineItemId: shop.usageLineItemId, usdMinor, key: s.id,

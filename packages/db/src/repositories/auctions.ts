@@ -233,3 +233,37 @@ export async function relistAuction(tx: Tx, shopId: string, auctionId: string): 
     } } : {}),
   }, { schedule: false });
 }
+
+/** Changes an auction nobody could have bid on yet. An event decides its own lots' times. */
+export function updateAuction(db: Db, shopId: string, auctionId: string, input: NewAuction): Promise<Auction> {
+  checkAuctionInput(input);
+  return inTransaction(db, async (tx) => {
+    const auction = await lockOwned(tx, shopId, auctionId);
+    if (auction.status !== "DRAFT" && auction.status !== "SCHEDULED") {
+      throw new RuleError("NOT_DRAFT", "An auction can only be changed before it starts.");
+    }
+    const { details, startsAt, endsAt, isTest, ...rest } = input;
+    // Undefined leaves a column alone: a lot stays in its event.
+    const data = { ...rest, eventId: undefined, lotNumber: undefined };
+    if (auction.status === "SCHEDULED") {
+      if (input.productId !== auction.productId) {
+        throw new RuleError("INVALID", "Cancel this auction to sell another product.");
+      }
+      if (new Date(endsAt) <= (await dbNow(tx))) throw new RuleError("INVALID", "The end time is already in the past.");
+    }
+    if (details) {
+      await tx.lotDetails.upsert({ where: { auctionId }, create: { auctionId, ...details }, update: details });
+    }
+    const updated = await tx.auction.update({
+      where: { id: auctionId },
+      data: {
+        ...data, currentPrice: data.startPrice, version: { increment: 1 },
+        ...(auction.eventId ? {} : { startsAt, endsAt, originalEndsAt: endsAt }),
+        // A scheduled auction was already counted (or not) against the plan.
+        ...(auction.status === "DRAFT" && !auction.eventId ? { isTest } : {}),
+      },
+    });
+    if (updated.status === "SCHEDULED") await syncLot(tx, updated);
+    return updated;
+  });
+}

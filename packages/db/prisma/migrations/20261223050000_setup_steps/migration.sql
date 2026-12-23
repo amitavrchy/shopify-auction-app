@@ -1,0 +1,1 @@
+ALTER TABLE "Shop" ADD COLUMN "setupDone" TEXT[] DEFAULT ARRAY[]::TEXT[];

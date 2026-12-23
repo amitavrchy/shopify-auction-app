@@ -10,6 +10,8 @@ process.env.ENCRYPTION_KEY ||= Buffer.alloc(32, 7).toString("base64");
 export function makeWorld(shopId: string) {
   const drafts = new Map<string, { request: DraftOrderRequest; status: string; orderId: string | null }>();
   const states = new Map<string, LotMetafield | null>();
+  const details = new Map<string, Record<string, string>>();
+  const published: string[] = [];
   const emails: Email[] = [];
   const posts: { url: string; embed: Embed }[] = [];
   const usage: { usdMinor: number; key: string; description: string }[] = [];
@@ -19,7 +21,11 @@ export function makeWorld(shopId: string) {
   const shopify: ShopifyApi = {
     shopInfo: async () => ({ name: "Test Cards", email: "merchant@example.com", url: "https://x" }),
     customer: async (_shop, id) => ({ firstName: "Test", email: `${id.split("/").pop()}@example.com` }),
-    setLotState: async (_shop, productId, state) => void states.set(productId, state),
+    setLotState: async (_shop, productId, state, facts = {}) => {
+      states.set(productId, state);
+      details.set(productId, { ...details.get(productId), ...facts });
+    },
+    publishToOnlineStore: async (_shop, productId) => void published.push(productId),
     findDraftOrder: async (_shop, settlementId) => {
       const found = [...drafts].find(([, d]) => d.request.settlementId === settlementId);
       return found ? asDraft(found[0]) : null;
@@ -65,5 +71,5 @@ export function makeWorld(shopId: string) {
     }
   }
   const subjects = (to?: string) => emails.filter((e) => !to || e.to.startsWith(to)).map((e) => e.subject);
-  return { drafts, states, emails, posts, usage, problems, run, subjects };
+  return { drafts, states, details, published, emails, posts, usage, problems, run, subjects };
 }

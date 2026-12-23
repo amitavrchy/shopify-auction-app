@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { decrypt, encrypt, linkToken, verifyLinkToken } from "../../packages/db/src/secrets.ts";
-import { isDiscordWebhook, postDiscord } from "../../services/engine/src/notify/discord.ts";
+import { isDiscordWebhook } from "../../packages/core/src/index.ts";
+import { postDiscord } from "../../services/engine/src/notify/discord.ts";
 import { createEmailSender } from "../../services/engine/src/notify/email.ts";
 import { render } from "../../services/engine/src/notify/templates.ts";
 import { createShopifyApi, ShopifyUserError } from "../../services/engine/src/shopify/api.ts";

@@ -10,3 +10,5 @@ export * from "./strikes.ts";
 export * from "./plans.ts";
 export * from "./fees.ts";
 export * from "./settings.ts";
+export * from "./time.ts";
+export * from "./discord.ts";

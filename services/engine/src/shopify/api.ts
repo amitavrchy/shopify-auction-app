@@ -20,7 +20,11 @@ export type DraftOrderRequest = {
 export interface ShopifyApi {
   shopInfo(shop: string): Promise<{ name: string; email: string; url: string }>;
   customer(shop: string, id: string): Promise<{ firstName: string | null; email: string | null } | null>;
-  setLotState(shop: string, productId: string, state: LotMetafield | null): Promise<void>;
+  /** `details` are card facts (grader, grade, ...) shown by the theme; empty ones are left alone. */
+  setLotState(
+    shop: string, productId: string, state: LotMetafield | null, details?: Record<string, string>,
+  ): Promise<void>;
+  publishToOnlineStore(shop: string, productId: string): Promise<void>;
   findDraftOrder(shop: string, settlementId: string): Promise<DraftOrder | null>;
   createDraftOrder(shop: string, request: DraftOrderRequest): Promise<DraftOrder>;
   draftOrderStatus(shop: string, id: string): Promise<{ status: string; orderId: string | null } | null>;
@@ -53,11 +57,16 @@ export function createShopifyApi(graphql: GraphQL): ShopifyApi {
       }>(shop, QUERIES.customer, { id });
       return customer && { firstName: customer.firstName, email: customer.defaultEmailAddress?.emailAddress ?? null };
     },
-    async setLotState(shop, productId, state) {
+    async setLotState(shop, productId, state, details = {}) {
       const field = { ownerId: productId, namespace: "$app", key: "auction_state" };
       if (state) {
         const { metafieldsSet } = await graphql<{ metafieldsSet: UserErrors }>(shop, QUERIES.metafieldsSet, {
-          metafields: [{ ...field, type: "json", value: JSON.stringify(state) }],
+          metafields: [
+            { ...field, type: "json", value: JSON.stringify(state) },
+            ...Object.entries(details).map(([key, value]) => ({
+              ...field, key, type: "single_line_text_field", value: value.replace(/\s+/g, " "),
+            })),
+          ],
         });
         check(metafieldsSet);
       } else {
@@ -66,6 +75,17 @@ export function createShopifyApi(graphql: GraphQL): ShopifyApi {
         );
         check(metafieldsDelete);
       }
+    },
+    async publishToOnlineStore(shop, productId) {
+      const { publications } = await graphql<{ publications: { nodes: { id: string; name: string }[] } }>(
+        shop, QUERIES.publications,
+      );
+      const store = publications.nodes.find((p) => p.name === "Online Store");
+      if (!store) return;
+      const { publishablePublish } = await graphql<{ publishablePublish: UserErrors }>(
+        shop, QUERIES.publish, { id: productId, input: [{ publicationId: store.id }] },
+      );
+      check(publishablePublish);
     },
     async findDraftOrder(shop, settlementId) {
       const { draftOrders } = await graphql<{ draftOrders: { nodes: DraftOrder[] } }>(

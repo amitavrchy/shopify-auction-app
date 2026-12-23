@@ -110,9 +110,11 @@ model Shop {
   plan            Plan      @default(FREE)
   subscriptionId  String?
   usageLineItemId String? // AppSubscriptionLineItem GID for usage records
+  agreedFeeBps    Int? // fee the merchant accepted with the subscription; null = the plan's
   currency        String    @default("USD")
   timezone        String    @default("UTC") // IANA
   settings        Json // see ShopSettings type below
+  setupDone       String[]  @default([]) // onboarding steps the merchant ticked off
   installedAt     DateTime  @default(now()) @db.Timestamptz(3)
   uninstalledAt   DateTime? @db.Timestamptz(3)
   auctions        Auction[]
@@ -175,6 +177,7 @@ model Auction {
   hammerPrice        Int?
   version            Int                 @default(0)
   endingSoonQueued   Boolean             @default(false)
+  publishProduct     Boolean             @default(false) // imported: put it in the Online Store once it is guarded
   closedAt           DateTime?           @db.Timestamptz(3)
   createdAt          DateTime            @default(now()) @db.Timestamptz(3)
   bids               Bid[]

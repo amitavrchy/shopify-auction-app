@@ -1,20 +1,10 @@
+import { isDiscordWebhook } from "@card-auctions/core";
 import { PermanentError, RetryLater } from "../outbox.ts";
 
 export type Embed = {
   title: string; url: string; description: string; color: number; image?: { url: string };
 };
 export type PostDiscord = (webhookUrl: string, embed: Embed) => Promise<void>;
-
-/** Only real Discord webhooks: anything else could make the server call an address of the user's choosing. */
-export function isDiscordWebhook(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && url.hostname === "discord.com" && !url.port && !url.username &&
-      /^\/api\/webhooks\/\d+\/[\w-]+$/.test(url.pathname);
-  } catch {
-    return false;
-  }
-}
 
 export const postDiscord: PostDiscord = async (webhookUrl, embed) => {
   if (!isDiscordWebhook(webhookUrl)) throw new PermanentError("The Discord webhook address is not valid");

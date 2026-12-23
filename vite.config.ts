@@ -56,7 +56,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
   },
   ssr: {
-    noExternal: ["@card-auctions/db"],
+    noExternal: ["@card-auctions/db", "@card-auctions/core"],
   },
   optimizeDeps: {
     include: ["@shopify/app-bridge-react"],

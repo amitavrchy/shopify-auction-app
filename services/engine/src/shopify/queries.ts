@@ -6,6 +6,9 @@ export const QUERIES = {
     metafieldsSet(metafields: $metafields) { userErrors { field message code } } }`,
   metafieldsDelete: `mutation MetafieldsDelete($metafields: [MetafieldIdentifierInput!]!) {
     metafieldsDelete(metafields: $metafields) { userErrors { field message } } }`,
+  publications: `query Publications { publications(first: 50) { nodes { id name } } }`,
+  publish: `mutation Publish($id: ID!, $input: [PublicationInput!]!) {
+    publishablePublish(id: $id, input: $input) { userErrors { field message } } }`,
   draftOrderCreate: `mutation DraftOrderCreate($input: DraftOrderInput!) {
     draftOrderCreate(input: $input) { draftOrder { id name invoiceUrl } userErrors { field message } } }`,
   draftOrderFind: `query DraftOrderFind($query: String!) {

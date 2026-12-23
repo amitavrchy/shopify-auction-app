@@ -1,0 +1,1 @@
+ALTER TABLE "Auction" ADD COLUMN "publishProduct" BOOLEAN NOT NULL DEFAULT false;

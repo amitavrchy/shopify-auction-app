@@ -407,7 +407,7 @@ export function markPaid(
     const jobs: NewJob[] = [{ shopId, type: "EMAIL_RECEIPT", payload, key: id }];
     if (input.orderId) {
       const hammer = settlement.items.reduce((sum, i) => sum + i.price, 0);
-      if (!settlement.isTest && ctx.shop.usageLineItemId && usageFee(ctx.shop.plan, hammer, ctx.platform) > 0) {
+      if (!settlement.isTest && ctx.shop.usageLineItemId && usageFee(ctx.shop.plan, hammer, ctx.platform, ctx.shop.agreedFeeBps) > 0) {
         jobs.push({ shopId, type: "USAGE_RECORD", payload, key: id });
       }
     } else if (settlement.draftOrderId) {

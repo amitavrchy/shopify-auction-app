@@ -32,6 +32,7 @@
     "node": "^22.20.0 || >=24.5.0"
   },
   "dependencies": {
+    "@card-auctions/core": "*",
     "@card-auctions/db": "*",
     "@prisma/client": "^6.19.0",
     "@react-router/dev": "7.18.2",
