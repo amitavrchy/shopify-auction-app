@@ -1,5 +1,5 @@
 import { afterAll, expect, it } from "vitest";
-import { enqueue, prisma } from "@card-auctions/db";
+import { clearOldJobs, enqueue, prisma } from "@card-auctions/db";
 import type { JobType } from "@card-auctions/db";
 import { key, makeShop } from "../../../packages/db/test/fixtures.ts";
 import { BACKOFF_MS, PermanentError, processOutbox, recoverStuckJobs, RetryLater } from "../src/outbox.ts";
@@ -76,4 +76,19 @@ it("recovers a job whose instance crashed, but not one that is still running", a
   const status = async (id: string) => (await prisma.outboxJob.findUniqueOrThrow({ where: { id } })).status;
   expect(await status(old.id)).not.toBe("RUNNING");
   expect(await status(recent.id)).toBe("RUNNING");
+});
+
+it("forgets finished jobs after 30 days and failed ones after 90", async () => {
+  const shop = await makeShop();
+  const old = async (status: "DONE" | "DEAD", days: number) => {
+    const job = await add(shop.id);
+    await prisma.outboxJob.update({ where: { id: job.id }, data: { status, runAt: new Date(Date.now() - days * 86_400_000) } });
+    return job.id;
+  };
+  const gone = [await old("DONE", 31), await old("DEAD", 91)];
+  const kept = [await old("DONE", 29), await old("DEAD", 89)];
+  await clearOldJobs(prisma);
+  const left = (await prisma.outboxJob.findMany({ where: { shopId: shop.id } })).map((j) => j.id);
+  expect(left).toEqual(expect.arrayContaining(kept));
+  expect(left.filter((id) => gone.includes(id))).toEqual([]);
 });

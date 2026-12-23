@@ -296,7 +296,13 @@ describe("webhooks", () => {
     await world.run();
     expect(world.emails.find((e) => e.subject === "A customer asked for their data")!.text).toContain("Lugia");
 
+    // One more digit is somebody else.
+    const job = (customerId: string, status: "DONE") => prisma.outboxJob.create({ data: {
+      shopId: shop.id, type: "WEBHOOK", dedupeKey: key(), status, runAt: new Date("2100-01-01"), payload: { data: { leaderCustomerId: customerId } },
+    } });
+    const [theirs, others] = [await job(`gid://shopify/Customer/${id}`, "DONE"), await job(`gid://shopify/Customer/${id}1`, "DONE")];
     await hook("customers/redact", { customer: { id: Number(id) } });
+    expect((await prisma.outboxJob.findMany({ where: { id: { in: [theirs.id, others.id] } } })).map((j) => j.id)).toEqual([others.id]);
     expect(await customerData(prisma, shop.id, `gid://shopify/Customer/${id}`)).toBeNull();
     const row = await prisma.bidder.findUniqueOrThrow({ where: { id: bidder.id }, include: { bids: true } });
     expect(JSON.stringify(row)).not.toContain(id);

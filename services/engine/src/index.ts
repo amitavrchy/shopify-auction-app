@@ -1,4 +1,4 @@
-import { clearOldRateLimits, encrypt, expireOffers, invoiceDueSettlements, prisma, queueLapses, queueReminders } from "@card-auctions/db";
+import { clearOldJobs, clearOldRateLimits, encrypt, expireOffers, invoiceDueSettlements, prisma, queueLapses, queueReminders } from "@card-auctions/db";
 import { closeDueAuctions } from "./closer.ts";
 import { createUsdRate } from "./fx.ts";
 import { createHandlers } from "./handlers/index.ts";
@@ -65,6 +65,7 @@ const stops = [
   }),
   loop("outbox", 250, drain(20, () => processOutbox(prisma, handlers, 20))),
   loop("webhooks", 250, drain(20, () => processOutbox(prisma, handlers, 20, "webhooks"))),
+  loop("cleanup", 3_600_000, drain(5_000, () => clearOldJobs(prisma, 5_000))),
   loop("heartbeat", 5_000, () => beat(prisma, instance)),
   loop("watchdog", 10_000, async () => {
     await watchCloseLag(prisma);

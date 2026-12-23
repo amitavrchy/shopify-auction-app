@@ -42,6 +42,10 @@ export async function redactCustomer(db: Db, shopId: string, customerId: string)
     if (!bidder) return false;
     await tx.watch.deleteMany({ where: { bidderId: bidder.id } });
     await tx.discordLink.deleteMany({ where: { bidderId: bidder.id } });
+    // Finished jobs, such as delivered webhooks, name the customer too.
+    await tx.$executeRaw`
+      DELETE FROM "OutboxJob" WHERE "shopId" = ${shopId} AND status IN ('DONE', 'DEAD')
+        AND position(${JSON.stringify(customerId)} IN payload::text) > 0`;
     await tx.bidder.update({
       where: { id: bidder.id },
       data: { customerId: `redacted:${bidder.id}`, handle: "removed bidder", outbidEmails: false },

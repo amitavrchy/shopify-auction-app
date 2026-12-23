@@ -48,3 +48,16 @@ export async function enqueueOutbidEmail(
   if (previous && now.getTime() - previous.createdAt.getTime() < span) return;
   await enqueue(tx, [{ shopId, type: "EMAIL_OUTBID", payload, key: `${base}:${bucket}` }]);
 }
+
+/**
+ * Finished jobs are kept for 30 days and failed ones for 90, for looking into problems. By then nothing
+ * can ask for the same job again, so their keys are not needed either.
+ */
+export async function clearOldJobs(tx: Tx, limit = 5_000): Promise<number> {
+  return tx.$executeRaw`
+    DELETE FROM "OutboxJob" WHERE id IN (
+      SELECT id FROM "OutboxJob"
+      WHERE (status = 'DONE' AND "runAt" < clock_timestamp() - interval '30 days')
+         OR (status = 'DEAD' AND "runAt" < clock_timestamp() - interval '90 days')
+      LIMIT ${limit})`;
+}
