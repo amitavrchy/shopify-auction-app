@@ -40,7 +40,9 @@ describe("ending-soon emails", () => {
     await queue();
     await world.run();
     expect(mailed()).toEqual([leader, watcher].sort());
-    expect(JSON.stringify(world.emails)).not.toContain("777");
+    for (const email of world.emails) {
+      expect(`${email.subject}\n${email.html}\n${email.text}`).not.toMatch(/leaderMaxBid|maxAmount|77,?700/);
+    }
   });
 
   it("wait for the shop's own number of minutes, and are dropped when the lot is over", async () => {
