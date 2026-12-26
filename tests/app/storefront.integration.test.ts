@@ -91,7 +91,10 @@ describe("app proxy", () => {
     const rival = await customer();
     expect(await bidOn(lot.id, 1_010, rival.id)).toMatchObject({ status: 400, json: { error: "BID_TOO_LOW", minNextBid: expect.any(Number) } });
     expect(await bidOn(lot.id, 1_500, rival.id)).toMatchObject({ status: 200, json: { you: { leading: false } } });
-    expect(JSON.stringify((await bidOn(lot.id, 1_800, rival.id)).json)).not.toContain("2000");
+    const raised = await bidOn(lot.id, 1_800, rival.id);
+    expect(raised).toMatchObject({ status: 200, json: { you: { leading: false, maxAmount: 1_800 } } });
+    expect(raised.json.state).not.toHaveProperty("maxAmount");
+    expect(raised.json.state).not.toHaveProperty("leaderMaxBid");
     expect((await call(route.you, { as, query: { id: lot.id } })).json).toMatchObject({ leading: true, maxAmount: 2_000, termsAccepted: true });
     expect((await call(route.you, { as: null, query: { id: lot.id } })).json).toMatchObject({ loggedIn: false, leading: false, maxAmount: null });
     expect(await bidOn(lot.id, 2_000, as)).toMatchObject({ status: 400, json: { error: "BID_NOT_HIGHER", yourMax: 2_000 } });

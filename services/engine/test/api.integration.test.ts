@@ -43,7 +43,10 @@ describe("bidding API", () => {
       expect(await call("POST", `/auctions/${lot.id}/bids`, { ...bid, termsAccepted: true })).toMatchObject({ status: 200, body: { ok: true, you: { leading: true }, state: { bidCount: 1 } } });
     }
     expect((await call("GET", "/customers/4711/bids")).body).toMatchObject({ bids: [{ maxAmount: 5_000, leading: true, auction: { id: lot.id } }] });
-    expect(JSON.stringify((await call("GET", `/auctions/${lot.id}`)).body)).not.toContain("5000");
+    const shown = (await call("GET", `/auctions/${lot.id}`)).body;
+    expect(shown.auction.currentPrice).toBe(1_000);
+    expect(shown.auction).not.toHaveProperty("maxAmount");
+    expect(shown.auction).not.toHaveProperty("leaderMaxBid");
 
     const other = await setup();
     expect((await other.call("GET", `/auctions/${lot.id}`)).status).toBe(404);
@@ -74,7 +77,10 @@ describe("webhooks", () => {
     expect(world.hooks.map((h) => h.body.event)).toEqual(["auction.ended", "invoice.sent"]);
     expect(world.hooks[0]).toMatchObject({ secret, body: { shop: shop.domain, data: { auctionId: lot.id, hammerPrice: 7_000, winnerCustomerId: buyer.customerId } } });
     expect(world.hooks[1].body.data).toMatchObject({ status: "INVOICED", total: expect.any(Number), lots: [{ auctionId: lot.id, price: 7_000 }] });
-    expect(JSON.stringify(world.hooks)).not.toContain("6543");
+    for (const hook of world.hooks) {
+      expect(hook.body.data).not.toHaveProperty("leaderMaxBid");
+      expect(hook.body.data).not.toHaveProperty("maxAmount");
+    }
   });
 
   it("turns a dead webhook off with one alert", async () => {

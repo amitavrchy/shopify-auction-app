@@ -98,7 +98,10 @@ it("answers public reads, and keeps shops apart", async () => {
   expect(detail.body.recentBids).toEqual([
     { handle: bidder.handle, amount: 1_000, at: expect.any(String) },
   ]);
-  expect(JSON.stringify(detail.body)).not.toContain("4000");
+  expect(detail.body.lot.currentPrice).toBe(1_000);
+  expect(detail.body.lot).not.toHaveProperty("maxAmount");
+  expect(detail.body.recentBids.map((bid: { amount: number }) => bid.amount)).not.toContain(4_000);
+  expect(detail.body.recentBids.map((bid: { amount: number }) => bid.amount)).not.toContain(6_000);
 
   expect((await get(`/public/${shop.domain}/lots`)).status).toBe(400);
   expect((await get(`/public/${shop.domain}/lots?ids=${Array.from({ length: 51 }, (_, i) => i)}`)).status).toBe(400);

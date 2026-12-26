@@ -1,13 +1,24 @@
-/* Card Auctions storefront script. The countdown is for display: the server decides when a lot ends. */
+/* Card Auctions storefront script. The countdown is for display: the server decides when a lot ends.
+   The theme build writes one file per block; each file turns on only the features that block needs. */
+var CA_PANEL = 1;
+var CA_LIVE = 1;
+var CA_CARDS = 1;
+var CA_BADGES = 1;
+var CA_ONCE = 1;
 (function () {
   "use strict";
-  if (window.CardAuctions) return;
-  window.CardAuctions = true;
+  // Combined WooCommerce builds load this file once. Shopify blocks each ship a
+  // different feature set, so they must boot independently.
+  if (CA_ONCE) {
+    if (window.CardAuctions) return;
+    window.CardAuctions = true;
+  }
 
+  function boot() {
   var node = document.querySelector("[data-ca-config]");
-  if (!node) return;
+  if (!node) return null;
   var config = JSON.parse(node.textContent);
-  if (!config.engine) return;
+  if (!config.engine) return null;
   var T = config.text;
   var PUBLIC = config.engine + "/public/" + config.shop;
   var lots = new Map(); // id -> newest state
@@ -138,7 +149,11 @@
     return response.json();
   }
 
-  function startPanel(panel) {
+  var startPanel, startAgain, startCard, startLive, addBadges;
+  if (CA_PANEL) {
+  startPanel = function (panel) {
+    if (panel.getAttribute("data-ca-ready")) return;
+    panel.setAttribute("data-ca-ready", "");
     var p = function (name) { return part(panel, name); };
     var lot, you = null, closingAsked = false, buyArmed = false, extendedTimer;
 
@@ -317,13 +332,20 @@
         return;
       }
       watch(first.id, draw);
-    }).catch(function () { setTimeout(function () { startAgain(panel); }, 5000); });
-  }
+    }).catch(function () {
+      panel.removeAttribute("data-ca-ready");
+      setTimeout(function () { startAgain(panel); }, 5000);
+    });
+  };
   var retried = 0;
-  function startAgain(panel) { if (retried++ < 5) startPanel(panel); }
+  startAgain = function (panel) { if (retried++ < 5) startPanel(panel); };
+  }
 
   /* Cards on the auction pages, My bids and the "Live auctions" block. */
-  function startCard(card, id) {
+  if (CA_CARDS || CA_LIVE) {
+  startCard = function (card, id) {
+    if (card.getAttribute("data-ca-ready")) return;
+    card.setAttribute("data-ca-ready", "");
     function draw() {
       var lot = lots.get(id), price = part(card, "price"), time = part(card, "time");
       if (!lot) return;
@@ -332,8 +354,12 @@
     }
     ticks.push(draw);
     watch(id, draw);
+  };
   }
-  async function startLive(root) {
+  if (CA_LIVE) {
+  startLive = async function (root) {
+    if (root.getAttribute("data-ca-ready")) return;
+    root.setAttribute("data-ca-ready", "");
     var found = (await load("/live")).slice(0, Number(root.dataset.limit) || 8);
     var grid = part(root, "grid");
     grid.style.minHeight = "";
@@ -350,11 +376,13 @@
       grid.appendChild(item);
       startCard(item, lot.id);
     });
+  };
   }
 
   /* One badge per product card, on whatever page the theme shows it. */
+  if (CA_BADGES) {
   var byHandle = new Map(); // handle -> lot ID, or null when it is not in an auction
-  async function addBadges() {
+  addBadges = async function () {
     var links = new Map();
     document.querySelectorAll('a[href*="/products/"]').forEach(function (link) {
       if (link.closest("[data-ca-lot],[data-ca-live],[data-ca-badged],header,footer,nav")) return;
@@ -388,16 +416,29 @@
           watch(id, draw);
       });
     });
+  };
   }
 
+  return { startPanel: startPanel, startAgain: startAgain, startCard: startCard, startLive: startLive, addBadges: addBadges, load: load };
+  }
+
+  var api = boot();
+  if (!api) return;
+
   function start() {
-    document.querySelectorAll("[data-ca-panel]").forEach(startPanel);
-    document.querySelectorAll("[data-ca-lot]").forEach(function (card) { startCard(card, card.dataset.caLot); });
-    var cards = Array.from(document.querySelectorAll("[data-ca-lot]"), function (card) { return card.dataset.caLot; });
-    for (var i = 0; i < cards.length; i += 50) load("/lots?ids=" + cards.slice(i, i + 50).join(",")).catch(function () {});
-    document.querySelectorAll("[data-ca-live]").forEach(function (root) { startLive(root).catch(function () {}); });
-    if (document.querySelector("[data-ca-embed][data-badges]")) {
-      var add = function () { addBadges().catch(function () {}); };
+    if (CA_PANEL) document.querySelectorAll("[data-ca-panel]").forEach(api.startPanel);
+    if (CA_CARDS) {
+      document.querySelectorAll("[data-ca-lot]").forEach(function (card) { api.startCard(card, card.dataset.caLot); });
+      if (!api.cardsLoaded) {
+        api.cardsLoaded = true;
+        var cards = Array.from(document.querySelectorAll("[data-ca-lot]"), function (card) { return card.dataset.caLot; });
+        for (var i = 0; i < cards.length; i += 50) api.load("/lots?ids=" + cards.slice(i, i + 50).join(",")).catch(function () {});
+      }
+    }
+    if (CA_LIVE) document.querySelectorAll("[data-ca-live]").forEach(function (root) { api.startLive(root).catch(function () {}); });
+    if (CA_BADGES && document.querySelector("[data-ca-embed][data-badges]") && !api.observing) {
+      api.observing = true;
+      var add = function () { api.addBadges().catch(function () {}); };
       add();
       // Themes add products while filtering and scrolling.
       var waiting;
